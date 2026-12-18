@@ -408,7 +408,7 @@ var
 
 implementation
 
-uses ExternalStartupCheck;
+uses ExternalStartupCheck, AppLanguage;
 {$R *.dfm}
 // Eine erzeugte Skriptdatei im Windows-Dateisystem als versteckt markieren.
 procedure MarkGeneratedScriptHidden(const ScriptPath: string);
@@ -3745,6 +3745,14 @@ procedure TMainformFrm.FormCreate(Sender: TObject);
 var
   Ini: TAppSettingsIni;
 begin
+  // Tab captions are matched by index only, so translating them is safe.
+  // Registerbeschriftungen werden nur über den Index ausgewertet; Übersetzen ist daher sicher.
+  TabControl1.Tabs[0] := Tr('tab.backupRestore');
+  TabControl1.Tabs[1] := Tr('tab.schedule');
+  TabControl1.Tabs[2] := Tr('tab.retention');
+  TabControl1.Tabs[3] := Tr('tab.mailDocument');
+  TabControl1.Tabs[4] := Tr('tab.settings');
+  TabControl1.Tabs[5] := Tr('tab.help');
   ApplicationClosing := False;
   FVersionsReady := False;
   InstallationModeRadioGroup.ItemIndex := 0;

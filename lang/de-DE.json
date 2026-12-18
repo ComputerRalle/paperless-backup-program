@@ -1,0 +1,17 @@
+{
+  "meta": {
+    "code": "de-DE",
+    "name": "Deutsch",
+    "englishName": "German"
+  },
+  "strings": {
+    "tab.backupRestore": "Backup und Wiederherstellung",
+    "tab.schedule": "Backupplanung",
+    "tab.retention": "Aufbewahrung",
+    "tab.mailDocument": "Dok als E-Mail",
+    "tab.settings": "Einstellungen",
+    "tab.help": "Hilfe",
+    "settings.language.label": "Sprache",
+    "settings.language.restartHint": "Einige Texte ändern sich erst nach einem Neustart des Programms."
+  }
+}

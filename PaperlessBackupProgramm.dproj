@@ -62,6 +62,7 @@
         <DCC_DcuOutput>.\$(Platform)\$(Config)</DCC_DcuOutput>
         <DCC_ExeOutput>.\$(Platform)\$(Config)</DCC_ExeOutput>
         <DCC_E>false</DCC_E>
+        <PostBuildEvent><![CDATA[xcopy /Y /I /Q "$(PROJECTDIR)\lang\*.json" "$(OUTPUTDIR)lang\"]]></PostBuildEvent>
         <DCC_N>false</DCC_N>
         <DCC_S>false</DCC_S>
         <DCC_F>false</DCC_F>
@@ -151,6 +152,7 @@
         </DelphiCompile>
         <DCCReference Include="AppConfig.pas"/>
         <DCCReference Include="AppDialogs.pas"/>
+        <DCCReference Include="AppLanguage.pas"/>
         <DCCReference Include="AppLogger.pas"/>
         <DCCReference Include="BackupRestoreServer.pas"/>
         <DCCReference Include="Crypto.pas"/>

@@ -1,0 +1,17 @@
+{
+  "meta": {
+    "code": "en-US",
+    "name": "English",
+    "englishName": "English"
+  },
+  "strings": {
+    "tab.backupRestore": "Backup and restore",
+    "tab.schedule": "Backup schedule",
+    "tab.retention": "Retention",
+    "tab.mailDocument": "Doc via email",
+    "tab.settings": "Settings",
+    "tab.help": "Help",
+    "settings.language.label": "Language",
+    "settings.language.restartHint": "Some texts change only after the program is restarted."
+  }
+}
