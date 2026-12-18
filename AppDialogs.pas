@@ -42,11 +42,15 @@ function RequestPasswordOrSkipDialog(const DialogCaption, Prompt, SkipButtonCapt
 
 function RequestInstallationModeDialog: Integer;
 function RequestSshFingerprintDialog(const Endpoint, Fingerprints: string; AllowOnce: Boolean): Integer;
+// Show program name, version, author, localization credit and license.
+// Programmname, Version, Autor, Übersetzungsangabe und Lizenz anzeigen.
+procedure ShowAboutDialog(const VersionText: string);
 
 implementation
 
 uses
-  System.SysUtils, System.Types, Vcl.Controls, Vcl.StdCtrls;
+  System.SysUtils, System.Types, Vcl.Controls, Vcl.StdCtrls, Vcl.Graphics, Vcl.Themes,
+  Winapi.ShellAPI, AppConfig, AppLanguage;
 
 threadvar
   MessageBoxHook: HHOOK;
@@ -567,6 +571,89 @@ end;
 
 // Ask how to set up Paperless before running any local installation checks.
 // Vor den lokalen Installationsprüfungen fragen, wo Paperless eingerichtet werden soll.
+type
+  // Opens the URL stored in the clicked label's Hint.
+  // Öffnet die im Hint des angeklickten Labels hinterlegte Adresse.
+  TAboutLinkHandler = class
+  public
+    procedure LinkClick(Sender: TObject);
+  end;
+
+procedure TAboutLinkHandler.LinkClick(Sender: TObject);
+begin
+  if (Sender is TLabel) and (TLabel(Sender).Hint <> '') then
+    ShellExecute(0, 'open', PChar(TLabel(Sender).Hint), nil, nil, SW_SHOWNORMAL);
+end;
+
+procedure ShowAboutDialog(const VersionText: string);
+var
+  Dialog: TForm;
+  Handler: TAboutLinkHandler;
+  NextTop: Integer;
+  CloseBtn: TButton;
+
+  function AddLabel(const Text: string; Bold: Boolean = False; const Url: string = ''): TLabel;
+  begin
+    Result := TLabel.Create(Dialog);
+    Result.Parent := Dialog;
+    Result.AutoSize := False;
+    Result.WordWrap := True;
+    Result.SetBounds(24, NextTop, 432, 22);
+    Result.Caption := Text;
+    if Bold then Result.Font.Style := [fsBold];
+    if Url <> '' then
+    begin
+      // Same link look as the Help tab.
+      // Gleiche Linkdarstellung wie im Tab Hilfe.
+      Result.Hint := Url;
+      Result.Cursor := crHandPoint;
+      Result.StyleElements := Result.StyleElements - [seFont];
+      Result.Font.Color := clYellow;
+      Result.OnClick := Handler.LinkClick;
+    end;
+    Inc(NextTop, 26);
+  end;
+
+begin
+  Handler := TAboutLinkHandler.Create;
+  Dialog := TForm.Create(nil);
+  try
+    Dialog.BorderStyle := bsDialog;
+    Dialog.Caption := Tr('about.title');
+    Dialog.ClientWidth := 480;
+    if Assigned(Application.MainForm) then
+      Dialog.Font.Assign(Application.MainForm.Font);
+
+    NextTop := 20;
+    AddLabel(AppDisplayName, True);
+    AddLabel(TrFmt('about.version', [VersionText]));
+    Inc(NextTop, 10);
+    AddLabel(Tr('about.author'), True);
+    AddLabel(AboutAuthorName + ' (' + AboutAuthorCompany + ')');
+    AddLabel(ComputerRalleUrl, False, ComputerRalleUrl);
+    Inc(NextTop, 10);
+    AddLabel(Tr('about.localization'), True);
+    AddLabel(Tr('about.localizationCompany'));
+    Inc(NextTop, 10);
+    AddLabel(Tr('about.license'));
+
+    CloseBtn := TButton.Create(Dialog);
+    CloseBtn.Parent := Dialog;
+    CloseBtn.SetBounds(356, NextTop + 12, 100, 32);
+    CloseBtn.Caption := Tr('about.close');
+    CloseBtn.ModalResult := mrOk;
+    CloseBtn.Default := True;
+    CloseBtn.Cancel := True;
+    Dialog.ClientHeight := CloseBtn.Top + CloseBtn.Height + 16;
+    Dialog.ActiveControl := CloseBtn;
+    PrepareModalDialog(Dialog);
+    Dialog.ShowModal;
+  finally
+    Dialog.Free;
+    Handler.Free;
+  end;
+end;
+
 function RequestInstallationModeDialog: Integer;
 var
   Dialog: TForm;

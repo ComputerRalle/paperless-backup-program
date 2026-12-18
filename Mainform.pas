@@ -178,6 +178,7 @@ type
     Web2Lbl: TLabel;
     Label31: TLabel;
     NewsletterLbl: TLabel;
+    AboutLbl: TLabel;
     redis_version_edit: TEdit;
     postgres_version_edit: TEdit;
     Label38: TLabel;
@@ -255,6 +256,7 @@ type
     procedure Web1LblClick(Sender: TObject);
     procedure Web2LblClick(Sender: TObject);
     procedure NewsletterLblClick(Sender: TObject);
+    procedure AboutLblClick(Sender: TObject);
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
     procedure StaticText1Click(Sender: TObject);
     procedure CheckBox1Click(Sender: TObject);
@@ -3753,6 +3755,7 @@ begin
   TabControl1.Tabs[3] := Tr('tab.mailDocument');
   TabControl1.Tabs[4] := Tr('tab.settings');
   TabControl1.Tabs[5] := Tr('tab.help');
+  AboutLbl.Caption := Tr('about.menu');
   ApplicationClosing := False;
   FVersionsReady := False;
   InstallationModeRadioGroup.ItemIndex := 0;
@@ -4510,6 +4513,13 @@ begin
     end;
 
     with NewsletterLbl do
+    begin
+      StyleElements := StyleElements - [seFont];
+      Transparent := True;
+      Font.Color := clYellow;
+    end;
+
+    with AboutLbl do
     begin
       StyleElements := StyleElements - [seFont];
       Transparent := True;
@@ -6505,6 +6515,11 @@ end;
 procedure TMainformFrm.NewsletterLblClick(Sender: TObject);
 begin
   ShellExecute(0, 'open', NewsletterUrl, nil, nil, SW_SHOWNORMAL);
+end;
+// Das Fenster "Über dieses Programm" mit Version und Mitwirkenden anzeigen.
+procedure TMainformFrm.AboutLblClick(Sender: TObject);
+begin
+  ShowAboutDialog(GetExeVersion);
 end;
 // Den Changelog im Browser öffnen.
 procedure TMainformFrm.ChangelogBtnClick(Sender: TObject);

@@ -12,6 +12,14 @@
     "tab.settings": "설정",
     "tab.help": "도움말",
     "settings.language.label": "언어",
-    "settings.language.restartHint": "일부 문구는 프로그램을 다시 시작해야 바뀝니다."
+    "settings.language.restartHint": "일부 문구는 프로그램을 다시 시작해야 바뀝니다.",
+    "about.menu": "프로그램 정보",
+    "about.title": "정보",
+    "about.version": "버전 %s",
+    "about.author": "개발",
+    "about.localization": "다국어 지원",
+    "about.localizationCompany": "정언AI테크",
+    "about.license": "라이선스: GNU General Public License v3 이상",
+    "about.close": "닫기"
   }
 }

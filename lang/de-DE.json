@@ -12,6 +12,14 @@
     "tab.settings": "Einstellungen",
     "tab.help": "Hilfe",
     "settings.language.label": "Sprache",
-    "settings.language.restartHint": "Einige Texte ändern sich erst nach einem Neustart des Programms."
+    "settings.language.restartHint": "Einige Texte ändern sich erst nach einem Neustart des Programms.",
+    "about.menu": "Über dieses Programm",
+    "about.title": "Über",
+    "about.version": "Version %s",
+    "about.author": "Entwicklung",
+    "about.localization": "Mehrsprachigkeit",
+    "about.localizationCompany": "정언AI테크",
+    "about.license": "Lizenz: GNU General Public License v3 oder später",
+    "about.close": "Schließen"
   }
 }

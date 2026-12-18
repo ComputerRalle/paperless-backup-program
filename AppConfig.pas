@@ -136,6 +136,11 @@ const
   ProgramDownloadUrl = 'https://downloads.ralf-peter-kleinert.de/software/paperless-backup-programm.html';
   ChangelogUrl = ProgramDownloadUrl + '#_Changelog';
 
+  // Author shown in the About window. The localization credit is in the language files (about.localizationCompany).
+  // Autor im Fenster "Über dieses Programm". Die Angabe zur Übersetzung steht in den Sprachdateien (about.localizationCompany).
+  AboutAuthorName = 'Ralf-Peter Kleinert';
+  AboutAuthorCompany = '#ComputerRalle / DIGITAL-easy';
+
 function ServerComposeProjectOrDefault(const Value: string): string;
 function InstallationFolderUnderParent(const ParentFolder: string): string;
 function DefaultInstallationFolder: string;

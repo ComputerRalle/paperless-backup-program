@@ -139521,6 +139521,15 @@ object MainformFrm: TMainformFrm
         Caption = 'Zu meinem Newsletter'
         OnClick = NewsletterLblClick
       end
+      object AboutLbl: TLabel
+        Left = 467
+        Top = 254
+        Width = 167
+        Height = 18
+        Cursor = crHandPoint
+        Caption = #220'ber dieses Programm'
+        OnClick = AboutLblClick
+      end
       object Panel16: TPanel
         Left = 0
         Top = 0
