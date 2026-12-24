@@ -6028,6 +6028,9 @@ begin
           ExitCode := High(DWORD);
         CloseHandle(ProcessInfo.hProcess);
         CloseHandle(ProcessInfo.hThread);
+        // The result is already fixed by the exit code; now show the log in the selected language.
+        // Das Ergebnis steht durch den Exitcode bereits fest; nun das Protokoll in der gewählten Sprache zeigen.
+        if FLocalRestoreActive then TranslateScriptLogFile(FLocalRestoreLogPath);
         Sleep(1000);
         if ExitCode = 0 then
         begin

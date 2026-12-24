@@ -4,22 +4,28 @@ unit ScriptMessages;
 
 interface
 
-// The generated scripts always write German, so their markers, exit handling and logs stay the same
+// The generated scripts always write German, so their markers and exit handling stay the same
 // and scripts created by older versions or in another language can be shown as well.
 // Known lines are matched with the German texts of the keys "script.msg.*" and "script.error.*" in
 // de-DE.json. These German texts must therefore stay identical to the script output.
 // Unknown lines, for example Docker output, are returned unchanged.
-// Die erzeugten Skripte schreiben immer Deutsch. Markierungen, Exitcodes und Protokolle bleiben damit
+// Die erzeugten Skripte schreiben immer Deutsch. Markierungen und Exitcodes bleiben damit
 // gleich, und Skripte älterer Versionen oder aus einer anderen Sprache lassen sich ebenfalls anzeigen.
 // Bekannte Zeilen werden über die deutschen Texte der Schlüssel "script.msg.*" und "script.error.*" in
 // de-DE.json erkannt. Diese deutschen Texte müssen daher genau der Skriptausgabe entsprechen.
 // Unbekannte Zeilen, zum Beispiel Docker-Ausgaben, bleiben unverändert.
 function TranslateScriptText(const Text: string): string;
+// Translate the known lines of a finished script log. Call this only after the script has ended.
+// The log is for reading only; if it cannot be translated, the German file stays unchanged.
+// Die bekannten Zeilen eines abgeschlossenen Skriptprotokolls übersetzen. Erst nach dem Skriptende aufrufen.
+// Das Protokoll dient nur zum Lesen; lässt es sich nicht übersetzen, bleibt die deutsche Datei unverändert.
+procedure TranslateScriptLogFile(const FileName: string);
 
 implementation
 
 uses
-  System.SysUtils, System.Generics.Collections, System.Generics.Defaults, AppLanguage;
+  Winapi.Windows, System.SysUtils, System.IOUtils, System.Generics.Collections, System.Generics.Defaults,
+  AppLanguage, AppLogger;
 
 const
   ScriptLanguageCode = 'de-DE';
@@ -177,6 +183,39 @@ begin
       Inc(Finish);
     end;
     Start := Finish;
+  end;
+end;
+
+procedure TranslateScriptLogFile(const FileName: string);
+var
+  Bytes: TBytes;
+  Encoding: TEncoding;
+  PreambleLength: Integer;
+  Text, Translated, StagedFile: string;
+begin
+  if SameText(CurrentLanguageCode, ScriptLanguageCode) or not FileExists(FileName) then Exit;
+  StagedFile := '';
+  try
+    try
+      Bytes := TFile.ReadAllBytes(FileName);
+      // Only rewrite logs with a byte order mark, as written by Start-Transcript, so the encoding is certain.
+      // Nur Protokolle mit Bytereihenfolge-Markierung wie von Start-Transcript neu schreiben, damit die Kodierung feststeht.
+      Encoding := nil;
+      PreambleLength := TEncoding.GetBufferEncoding(Bytes, Encoding, TEncoding.ANSI);
+      if PreambleLength = 0 then Exit;
+      Text := Encoding.GetString(Bytes, PreambleLength, Length(Bytes) - PreambleLength);
+      Translated := TranslateScriptText(Text);
+      if Translated = Text then Exit;
+      StagedFile := FileName + '.' + TPath.GetRandomFileName;
+      TFile.WriteAllBytes(StagedFile, Encoding.GetPreamble + Encoding.GetBytes(Translated));
+      if not MoveFileEx(PChar(StagedFile), PChar(FileName),
+        MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then RaiseLastOSError;
+    except
+      on E: Exception do
+        LogWarning('Script log could not be translated: ' + E.Message);
+    end;
+  finally
+    if (StagedFile <> '') and FileExists(StagedFile) then System.SysUtils.DeleteFile(StagedFile);
   end;
 end;
 
