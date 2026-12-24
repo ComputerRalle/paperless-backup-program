@@ -640,16 +640,13 @@ begin
       LogWarning('Paperless secret key backup file is missing or cannot be read.');
       if ProtectedCompose then
       begin
-        if CenteredMessageDlg('Es gibt ein Problem mit der Schlüsseldatei. Das Backup kann dennoch wiederhergestellt werden.' +
-          sLineBreak + sLineBreak + 'Die Compose-Datei ist geschützt. Es gilt deren Schlüssel.' +
-          sLineBreak + 'Wollen Sie das Backup wiederherstellen?', mtWarning, [mbYes, mbNo], 0) <> mrYes then
+        if CenteredMessageDlg(Tr('restore.keyProblemProtected'), mtWarning, [mbYes, mbNo], 0) <> mrYes then
         begin
           Cancelled := True;
           Exit;
         end;
       end
-      else if CenteredMessageDlg('Es gibt ein Problem mit der Schlüsseldatei. Das Backup kann dennoch wiederhergestellt werden.' +
-        sLineBreak + sLineBreak + 'Wollen Sie das Backup mit dem Legacy-Schlüssel wiederherstellen?',
+      else if CenteredMessageDlg(Tr('restore.keyProblemLegacy'),
         mtWarning, [mbYes, mbNo], 0) <> mrYes then
       begin
         Cancelled := True;
@@ -662,14 +659,13 @@ begin
       ComposeKey := ReadLiteralComposeSecretKey(ProtectedComposePath);
       if ComposeKey = '' then
       begin
-        CenteredShowMessage('Der Schlüssel der geschützten Compose-Datei konnte nicht eindeutig gelesen werden. Die Datei bleibt unverändert; die Wiederherstellung wird fortgesetzt.');
+        CenteredShowMessage(Tr('restore.keyAmbiguous'));
         Exit;
       end;
       if ComposeKey <> '' then
       begin
         if (not KeyProblem) and (ComposeKey <> SecretKey) then
-          if CenteredMessageDlg('Der Schlüssel aus dem Backup weicht vom Schlüssel der gesperrten Compose-Datei ab. Daher wird der Schlüssel aus der Compose-Datei verwendet.' +
-            sLineBreak + sLineBreak + 'Wollen Sie das Backup wiederherstellen?', mtWarning, [mbYes, mbNo], 0) <> mrYes then
+          if CenteredMessageDlg(Tr('restore.keyDiffers'), mtWarning, [mbYes, mbNo], 0) <> mrYes then
           begin
             Cancelled := True;
             Exit;
@@ -684,8 +680,7 @@ begin
     on E: Exception do
     begin
       LogWarning('Paperless secret key preparation failed.');
-      if CenteredMessageDlg('Der Schlüssel konnte nicht vorbereitet werden. Die Wiederherstellung kann mit der vorhandenen Konfiguration fortgesetzt werden.' +
-        sLineBreak + sLineBreak + 'Wollen Sie das Backup dennoch wiederherstellen?',
+      if CenteredMessageDlg(Tr('restore.keyNotPrepared'),
         mtWarning, [mbYes, mbNo], 0) <> mrYes then
         Cancelled := True;
       Result := False;
@@ -1385,10 +1380,9 @@ begin
   SourceEnvPath := IncludeTrailingPathDelimiter(AppDataFolder) + EmailEnvFileName;
   if not FileExists(SourceEnvPath) then Exit;
   PasswordResult := RequestPasswordDialog(
-    'Mail-Einstellungen verschlüsseln',
-    'Die Datei email-versand.env enthält Mailkontodaten und wird für das Backup verschlüsselt.' + sLineBreak + sLineBreak +
-    'Bitte bewahren Sie Ihr Passwort sicher auf, z.B. in KeePass. Wenn Sie das Passwort verlieren, kann die Mail-Einstellungsdatei nicht wiederhergestellt werden.',
-    True, Password, 'Backup ohne Mail-Einstellungen durchführen');
+    Tr('backup.mail.encryptTitle'),
+    Tr('backup.mail.encryptPrompt'),
+    True, Password, Tr('backup.mail.skip'));
   if PasswordResult = mrIgnore then
   begin
     LogInfo('Encrypted email env backup skipped by user.');
@@ -1409,8 +1403,7 @@ begin
       begin
         System.SysUtils.DeleteFile(EncryptedMailPath);
         EncryptedMailPath := '';
-        Result := CenteredMessageDlg('Mail-Einstellungen konnten nicht verschlüsselt oder gespeichert werden: ' +
-          E.Message + sLineBreak + 'Backup ohne Mail-Einstellungen fortsetzen?', mtWarning, [mbYes, mbNo], 0) = mrYes;
+        Result := CenteredMessageDlg(TrFmt('backup.mail.encryptFailed', [E.Message]), mtWarning, [mbYes, mbNo], 0) = mrYes;
       end;
     end;
   finally
@@ -1433,20 +1426,19 @@ begin
     Exit;
   end;
   PasswordResult := RequestPasswordOrSkipDialog(
-    'Mail-Einstellungen wiederherstellen',
-    'Im Backup wurde eine verschlüsselte Mail-Einstellungsdatei gefunden.' + sLineBreak + sLineBreak +
-    'Bitte geben Sie das Passwort ein. Wenn Sie das Passwort verlieren, kann die Mail-Einstellungsdatei nicht wiederhergestellt werden.',
-    'Ohne Mail wiederherstellen',
+    Tr('restore.mail.title'),
+    Tr('restore.mail.prompt'),
+    Tr('restore.mail.skip'),
     Password);
   if PasswordResult = mrIgnore then
   begin
-    CenteredShowMessage('Wiederherstellung wird ohne Mail-Einstellungen fortgesetzt.');
+    CenteredShowMessage(Tr('restore.mail.continueWithout'));
     LogInfo('Encrypted email env restore skipped by user.');
     Exit;
   end;
   if PasswordResult <> mrOk then
   begin
-    CenteredShowMessage('Wiederherstellung abgebrochen.');
+    CenteredShowMessage(Tr('restore.cancelled'));
     Exit(False);
   end;
   try
@@ -1457,15 +1449,15 @@ begin
     begin
       LogWarning('Encrypted email env restore failed: ' + E.Message);
       if CenteredMessageDlg(
-        'Passwort falsch. Paperless ohne Maileinstellungen wiederherstellen?',
+        Tr('restore.mail.wrongPassword'),
         mtConfirmation,
         [mbYes, mbNo],
         0) = mrYes then
       begin
-        CenteredShowMessage('Wiederherstellung wird ohne Mail-Einstellungen fortgesetzt.');
+        CenteredShowMessage(Tr('restore.mail.continueWithout'));
         Exit;
       end;
-      CenteredShowMessage('Wiederherstellung abgebrochen.');
+      CenteredShowMessage(Tr('restore.cancelled'));
       Result := False;
     end;
   end;
@@ -1488,7 +1480,7 @@ begin
   FRestoreLegacyNames := False;
   if not System.SysUtils.DirectoryExists(BackupFolder) then
   begin
-    CenteredShowMessage('Der gewählte Backup-Ordner existiert nicht.');
+    CenteredShowMessage(Tr('restore.folderMissing'));
     LogWarning('Restore precheck failed. Backup folder does not exist: ' + BackupFolder);
     Exit;
   end;
@@ -1507,8 +1499,7 @@ begin
          FileExists(BasePath + 'paperless-ngx_export.tar.gz') then
       begin
         if CenteredMessageDlg(
-          'Dieses Backup stammt aus einer älteren Paperless-Version mit der PostgreSQL-Datenbank 17.' +
-          sLineBreak + sLineBreak + 'Dennoch einspielen?',
+          Tr('restore.oldVersion'),
           mtConfirmation, [mbYes, mbNo], 0) = mrYes then
         begin
           FRestoreLegacyNames := True;
@@ -1517,8 +1508,7 @@ begin
         end;
         Exit;
       end;
-      CenteredShowMessage('Der gewählte Backup-Ordner ist unvollständig. Die Wiederherstellung wurde nicht gestartet.' +
-        sLineBreak + sLineBreak + 'Fehlende Dateien:' + sLineBreak + MissingFiles.Text);
+      CenteredShowMessage(TrFmt('restore.folderIncomplete', [MissingFiles.Text]));
       LogWarning('Restore precheck failed. Missing files in "' + BackupFolder + '": ' + StringReplace(MissingFiles.CommaText, ',', ', ', [rfReplaceAll]));
       Exit;
     end;
@@ -3417,7 +3407,7 @@ begin
     ComposePath := TPath.Combine(ComposePath, DockerComposeFileName);
   if not FileExists(ComposePath) then
   begin
-    CenteredShowMessage('Bitte zuerst den Paperless-Ordner auswählen.');
+    CenteredShowMessage(Tr('backup.selectPaperlessFolder'));
     Exit;
   end;
   StartPaperlessBackupBtn.Enabled := False;
@@ -3477,8 +3467,7 @@ begin
       begin
         PathChoice := mrYes;
         if not IsAutostart then
-          PathChoice := CenteredMessageDlg('Es wurde folgender voreingestellter Pfad gefunden:' + sLineBreak + LastBackupFolder + sLineBreak + sLineBreak +
-                       'Soll das Backup hier gespeichert werden?', mtConfirmation, [mbYes, mbNo], 0);
+          PathChoice := CenteredMessageDlg(TrFmt('backup.useLastFolder', [LastBackupFolder]), mtConfirmation, [mbYes, mbNo], 0);
         if (PathChoice <> mrYes) and (PathChoice <> mrNo) then
         begin
           StartPaperlessBackupBtn.Enabled := True;
@@ -3494,7 +3483,7 @@ begin
           FolderDialog := TFileOpenDialog.Create(nil);
           try
             FolderDialog.Options := [fdoPickFolders];
-            FolderDialog.Title := 'Wählen Sie einen Backup-Ziel-Ordner aus.';
+            FolderDialog.Title := Tr('backup.selectTarget');
             FolderDialog.DefaultFolder := DefaultFolder;
             if CenteredFolderDialogExecute(FolderDialog) then
             begin
@@ -3505,7 +3494,7 @@ begin
             end
             else
             begin
-              CenteredShowMessage('Es wurde kein Ordner gewählt. Backupvorgang abgebrochen.');
+              CenteredShowMessage(Tr('backup.noFolder'));
               StartPaperlessBackupBtn.Enabled := True;
               RestorePaperlessBackupBtn.Enabled := True;
               Exit;
@@ -3520,7 +3509,7 @@ begin
         FolderDialog := TFileOpenDialog.Create(nil);
         try
           FolderDialog.Options := [fdoPickFolders];
-          FolderDialog.Title := 'Wählen Sie einen Backup-Ziel-Ordner aus.';
+          FolderDialog.Title := Tr('backup.selectTarget');
           FolderDialog.DefaultFolder := DefaultFolder;
           if CenteredFolderDialogExecute(FolderDialog) then
           begin
@@ -3528,7 +3517,7 @@ begin
           end
           else
           begin
-            CenteredShowMessage('Es wurde kein Ordner gewählt. Backupvorgang abgebrochen.');
+            CenteredShowMessage(Tr('backup.noFolder'));
             StartPaperlessBackupBtn.Enabled := True;
             RestorePaperlessBackupBtn.Enabled := True;
             Exit;
@@ -3570,7 +3559,7 @@ begin
       on E: Exception do
       begin
         LogWarning('Backup could not be prepared: ' + E.Message);
-        CenteredShowMessage('Das Backup konnte nicht vorbereitet werden: ' + E.Message);
+        CenteredShowMessage(TrFmt('backup.prepareFailed', [E.Message]));
       end;
     end;
   finally
@@ -3588,7 +3577,7 @@ begin
   FManualBackupSucceeded := False;
   if not FileExists(ComposePath) then
   begin
-    CenteredShowMessage('Fehler: Die gespeicherte Compose-Datei wurde nicht gefunden.');
+    CenteredShowMessage(Tr('backup.composeMissing'));
     Exit;
   end;
   if not EncryptEmailEnvForBackup(EncryptedMailPath) then Exit;
@@ -3611,13 +3600,13 @@ begin
   if ScriptBusy and IsBackup then
   begin
     Action := caNone;
-    CenteredShowMessage('Das Backup läuft noch. Bitte warten Sie auf das Ergebnis.');
+    CenteredShowMessage(Tr('close.backupRunning'));
     Exit;
   end;
   if FLocalRestoreActive then
   begin
     Action := caNone;
-    CenteredShowMessage('Die lokale Wiederherstellung läuft noch. Bitte warten Sie auf das Ergebnis.');
+    CenteredShowMessage(Tr('close.restoreRunning'));
     Exit;
   end;
   if FServerBackupCheckActive and (FServerBackupAction in ServerTransferActions) and
@@ -5746,7 +5735,7 @@ begin
       IsRestoreApplyingSettings := False;
       if ComposePath = '' then
       begin
-        CenteredShowMessage('Bitte zuerst den Paperless-Ordner auswählen.');
+        CenteredShowMessage(Tr('backup.selectPaperlessFolder'));
         StartPaperlessBackupBtn.Enabled := True;
         RestorePaperlessBackupBtn.Enabled := True;
         Exit;
@@ -5765,28 +5754,26 @@ begin
       FolderDialog := TFileOpenDialog.Create(nil);
       try
         FolderDialog.Options := [fdoPickFolders];
-        FolderDialog.Title := 'Bitte den Ordner mit Ihrem Paperless-Backup auswählen.';
+        FolderDialog.Title := Tr('restore.selectFolder');
         FolderDialog.DefaultFolder := RestoreDefaultFolder;
         if CenteredFolderDialogExecute(FolderDialog) then
         begin
           BackupFolder := FolderDialog.FileName;
           BackupWiederherProgNeuStartLbl.Visible := True;
-          BackupWiederherProgNeuStartLbl.Caption := 'Backup wird geprüft. Bitte warten ...';
+          BackupWiederherProgNeuStartLbl.Caption := Tr('restore.checking');
           Application.ProcessMessages;
           BackupSizeBytes := GetDirectorySizeBytes(BackupFolder);
           RestoreEstimatedSeconds := EstimateRestoreDurationSeconds(BackupSizeBytes);
           RestoreEstimateText := 'Restore estimate available';
           RestoreEstimateLogText := Format('Backup-Größe: %s. Geschätzte Wiederherstellungsdauer: %s.',
             [FormatByteSize(BackupSizeBytes), EstimateRestoreDurationText(BackupSizeBytes)]);
-          BackupWiederherProgNeuStartLbl.Caption := 'Wiederherstellung wird vorbereitet. Bitte warten ...';
+          BackupWiederherProgNeuStartLbl.Caption := Tr('restore.preparing');
           LogInfo('Restore estimate for "' + BackupFolder + '": ' + RestoreEstimateLogText);
           Application.ProcessMessages;
           if ValidateRestoreBackupFolder(BackupFolder) then
           begin
             if CenteredMessageDlg(
-              'Verwenden Sie nur ein Backup, dessen Herkunft Sie kennen und dem Sie vertrauen. ' +
-              'Die enthaltene SQL-Datei wird von PostgreSQL ausgeführt.' + sLineBreak + sLineBreak +
-              'Paperless wird während der Wiederherstellung angehalten. Jetzt fortfahren?',
+              Tr('restore.trustConfirm'),
               mtWarning, [mbYes, mbNo], 0) <> mrYes then
             begin
               ClearRestoreProgressState;
@@ -5798,7 +5785,7 @@ begin
             if KeyPreparationCancelled then
             begin
               ClearRestoreProgressState;
-              BackupWiederherProgNeuStartLbl.Caption := 'Wiederherstellung abgebrochen.';
+              BackupWiederherProgNeuStartLbl.Caption := Tr('restore.cancelled');
               StartPaperlessBackupBtn.Enabled := True;
               RestorePaperlessBackupBtn.Enabled := True;
               Exit;
@@ -5810,12 +5797,12 @@ begin
           begin
             ClearRestoreProgressState;
             BackupWiederherProgNeuStartLbl.Visible := True;
-            BackupWiederherProgNeuStartLbl.Caption := 'Wiederherstellung abgebrochen.';
+            BackupWiederherProgNeuStartLbl.Caption := Tr('restore.cancelled');
           end;
         end
         else
         begin
-          CenteredShowMessage('Wiederherstellung abgebrochen – kein Backup-Ordner gewählt.');
+          CenteredShowMessage(Tr('restore.noFolder'));
         end;
       finally
         FolderDialog.Free;
@@ -5825,7 +5812,7 @@ begin
       begin
         ClearRestoreProgressState;
         LogWarning('Local restore could not be started: ' + E.Message);
-        CenteredShowMessage('Die Wiederherstellung konnte nicht gestartet werden: ' + E.Message);
+        CenteredShowMessage(TrFmt('restore.startFailed', [E.Message]));
       end;
     end;
   finally
@@ -5923,13 +5910,11 @@ begin
           on E: Exception do
           begin
             LogWarning('Restore completed, but the key could not be saved in the settings.');
-            CenteredShowMessage('Paperless wurde wiederhergestellt. Der Schlüssel konnte nicht zusätzlich ' +
-              'in der Einstellungen.ini gespeichert werden. Bitte prüfen Sie dies vor dem nächsten Update.');
+            CenteredShowMessage(Tr('restore.keyNotSaved'));
           end;
         end;
       if HasRestoreMail then LoadEmailSettings;
-      CenteredShowMessage('Wiederherstellung abgeschlossen. Die Paperless-Weboberfläche ist erreichbar.' +
-        sLineBreak + sLineBreak + 'Logdatei: ' + FLocalRestoreLogPath);
+      CenteredShowMessage(TrFmt('restore.doneWithLog', [FLocalRestoreLogPath]));
     end;
   finally
     FLocalRestoreActive := False;
@@ -6070,12 +6055,10 @@ begin
           begin
             FinishScriptProgress(Tr('status.failed'), False);
             if FLocalRestoreActive and FileExists(FLocalRestoreLogPath) then
-              CenteredShowMessage('Wiederherstellung fehlgeschlagen. Das Protokoll enthält das Ergebnis ' +
-                'der Rückkehr und gegebenenfalls den Pfad zu den Rückfalldateien.' +
-                sLineBreak + sLineBreak + 'Logdatei: ' + FLocalRestoreLogPath)
+              CenteredShowMessage(TrFmt('restore.failedWithLog', [FLocalRestoreLogPath]))
             else if IsBackup then
-              CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode) + sLineBreak + sLineBreak +
-                'Backup-Protokoll: ' + TPath.Combine(AppDataFolder, 'Backup.log'))
+              CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode) + sLineBreak + sLineBreak + TrFmt('backup.log',
+                [TPath.Combine(AppDataFolder, 'Backup.log')]))
             else
               CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode));
           end;
