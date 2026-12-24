@@ -33,7 +33,7 @@ procedure CenterFormOnPrimaryMonitor(const Dialog: TForm);
 function CenteredFolderDialogExecute(const Dialog: TFileOpenDialog): Boolean;
 function CenteredSelectDirectory(const Caption: string; var Directory: string): Boolean;
 function CenteredSelectListItem(const Caption, Prompt: string; const Items: TArray<string>;
-  out ItemIndex: Integer): Boolean;
+  out ItemIndex: Integer; PreselectedIndex: Integer = 0): Boolean;
 procedure CenteredShowMessage(const Msg: string);
 function CenteredMessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint; NoFirst: Boolean = False): Integer;
 function CenteredMessageBox(const Text, Caption: string; Flags: Cardinal): Integer;
@@ -317,7 +317,7 @@ end;
 // Select a single list entry by index so callers can keep the original data separate.
 // Einen Eintrag per Index auswählen, damit der Aufrufer die Originaldaten getrennt halten kann.
 function CenteredSelectListItem(const Caption, Prompt: string; const Items: TArray<string>;
-  out ItemIndex: Integer): Boolean;
+  out ItemIndex: Integer; PreselectedIndex: Integer = 0): Boolean;
 var
   Dialog: TForm;
   PromptLbl: TLabel;
@@ -353,9 +353,9 @@ begin
     finally
       ItemList.Items.EndUpdate;
     end;
-    // Preserve the caller's order and preselect the first entry for keyboard navigation.
-    // Die vorgegebene Reihenfolge beibehalten und den ersten Eintrag für die Tastaturbedienung vorwählen.
-    ItemList.ItemIndex := 0;
+    // Preserve the caller's order and preselect an entry for keyboard navigation.
+    // Die vorgegebene Reihenfolge beibehalten und einen Eintrag für die Tastaturbedienung vorwählen.
+    ItemList.ItemIndex := PreselectedIndex;
     PromptLbl.FocusControl := ItemList;
 
     ContinueBtn := TButton.Create(Dialog);

@@ -870,6 +870,8 @@
     "server.test.compareFingerprint": "Den Server-Fingerabdruck vor der Bestätigung unabhängig vergleichen.",
     "server.test.failed": "SSH-Test fehlgeschlagen. Exitcode:",
     "server.test.notStarted": "SSH-Test konnte nicht gestartet werden:",
-    "server.test.pressEnter": "Zum Schließen Eingabetaste drücken"
+    "server.test.pressEnter": "Zum Schließen Eingabetaste drücken",
+    "dialog.language.title": "Sprache wählen",
+    "dialog.language.prompt": "Sie können die Sprache später in den Einstellungen ändern."
   }
 }

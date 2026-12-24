@@ -53,6 +53,9 @@ procedure InitLanguage;
 // Load a language and save it as the user's choice. False if the file is missing or invalid.
 // Eine Sprache laden und als Benutzerwahl speichern. False bei fehlender oder ungültiger Datei.
 function SetLanguage(const Code: string): Boolean;
+// True if the user has already chosen a language that is still available.
+// True, wenn der Benutzer bereits eine weiterhin vorhandene Sprache gewählt hat.
+function LanguageChosen: Boolean;
 function CurrentLanguageCode: string;
 function Tr(const Key: string): string;
 function TrFmt(const Key: string; const Args: array of const): string;
@@ -262,6 +265,14 @@ begin
     // The language stays active for this session even if it cannot be saved.
     // Die Sprache bleibt für diese Sitzung aktiv, auch wenn sie nicht gespeichert werden kann.
   end;
+end;
+
+function LanguageChosen: Boolean;
+var
+  Code: string;
+begin
+  Code := ReadSavedLanguageCode;
+  Result := IsValidLanguageCode(Code) and FileExists(LanguageFilePath(Code));
 end;
 
 function CurrentLanguageCode: string;

@@ -870,6 +870,8 @@
     "server.test.compareFingerprint": "Compare the server fingerprint independently before confirming it.",
     "server.test.failed": "SSH test failed. Exit code:",
     "server.test.notStarted": "The SSH test could not be started:",
-    "server.test.pressEnter": "Press Enter to close"
+    "server.test.pressEnter": "Press Enter to close",
+    "dialog.language.title": "Choose language",
+    "dialog.language.prompt": "You can change the language later in the settings."
   }
 }

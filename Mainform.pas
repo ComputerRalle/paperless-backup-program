@@ -352,6 +352,8 @@ type
     procedure ApplyLanguage;
     procedure UpdateScheduleHints;
     procedure FillLanguageList;
+    procedure ApplyStartLanguage;
+    function ChooseFirstLanguage: Boolean;
     procedure CaptureVersionSnapshot;
     function VersionsChanged: Boolean;
     procedure LoadVersionsForMode(ExternalMode: Boolean; DefaultsOnly: Boolean = False);
@@ -3895,19 +3897,50 @@ begin
   LanguageHintLbl.Visible := True;
 end;
 
+// Set all form texts, including start values that later status updates replace.
+// Alle Formulartexte setzen, auch Startwerte, die spätere Statusmeldungen ersetzen.
+procedure TMainformFrm.ApplyStartLanguage;
+begin
+  ApplyLanguage;
+  ExternalConnectionStatusLbl.Caption := Tr('connection.notTested');
+  BackupWiederherProgNeuStartLbl.Caption := Tr('main.restartRequired');
+  BusyWaitLbl.Caption := Tr('main.pleaseWait');
+  FillLanguageList;
+end;
+
+// Ask for the language once before the first installation step. False if the user cancels.
+// Vor dem ersten Einrichtungsschritt einmalig nach der Sprache fragen. False bei Abbruch.
+function TMainformFrm.ChooseFirstLanguage: Boolean;
+var
+  Languages: TArray<TLanguageInfo>;
+  Names: TArray<string>;
+  I, Selected: Integer;
+begin
+  Result := True;
+  Languages := AvailableLanguages;
+  if LanguageChosen or (Length(Languages) < 2) then Exit;
+  // Preselect the Windows display language that is already active.
+  // Die bereits aktive Windows-Anzeigesprache vorwählen.
+  Selected := 0;
+  for I := 0 to High(Languages) do
+  begin
+    Names := Names + [Languages[I].Name];
+    if SameText(Languages[I].Code, CurrentLanguageCode) then Selected := I;
+  end;
+  if not CenteredSelectListItem(Tr('dialog.language.title'), Tr('dialog.language.prompt'), Names, I, Selected) then
+    Exit(False);
+  SetLanguage(Languages[I].Code);
+  ApplyStartLanguage;
+  UpdateScheduleHints;
+end;
+
 // Lädt den gewählten Installationspfad und initialisiert Laufzeitstatus und Fortschrittsanzeige.
 // Logger erst bei bestätigtem, existierendem Ziel initialisieren; vor der Pfadwahl keine Laufzeitdateien anlegen.
 procedure TMainformFrm.FormCreate(Sender: TObject);
 var
   Ini: TAppSettingsIni;
 begin
-  ApplyLanguage;
-  // Start values; later status updates replace them.
-  // Startwerte; spätere Statusmeldungen ersetzen sie.
-  ExternalConnectionStatusLbl.Caption := Tr('connection.notTested');
-  BackupWiederherProgNeuStartLbl.Caption := Tr('main.restartRequired');
-  BusyWaitLbl.Caption := Tr('main.pleaseWait');
-  FillLanguageList;
+  ApplyStartLanguage;
   ApplicationClosing := False;
   FVersionsReady := False;
   InstallationModeRadioGroup.ItemIndex := 0;
@@ -4000,6 +4033,11 @@ begin
   OpenServerSettings := False;
   if not InstallationPathReady then
   begin
+    if not ChooseFirstLanguage then
+    begin
+      Application.Terminate;
+      Exit;
+    end;
     FirstModeChoice := RequestInstallationModeDialog;
     if (FirstModeChoice <> mrYes) and (FirstModeChoice <> mrNo) then
     begin
