@@ -155,7 +155,7 @@ function NoticeReminderDue(const InstallationDate, LastAccepted, Today: TDateTim
 
 implementation
 
-uses System.SysUtils, System.DateUtils, System.IOUtils, Winapi.Windows;
+uses System.SysUtils, System.DateUtils, System.IOUtils, Winapi.Windows, AppLanguage;
 
 // Use the standard server project when no name has been entered.
 // Ohne eingetragenen Namen das Standardprojekt für den Server verwenden.
@@ -211,7 +211,7 @@ var
   SourcePath, TargetPath, RelativePath, ScriptsFolder, Extension: string;
 begin
   if not System.SysUtils.DirectoryExists(RuntimeFolder) then
-    raise Exception.Create('Der Installationsordner für die Sicherung fehlt.');
+    raise Exception.Create(Tr('file.protectFolderMissing'));
   // Use only local date and time; the user requested no GUID or extra suffix.
   // Nur lokales Datum und Uhrzeit verwenden; Benutzer wünscht keine GUID oder weiteren Zusatz.
   Result := IncludeTrailingPathDelimiter(RuntimeFolder) + 'Eigene Bearbeitungen Backup' +
@@ -219,7 +219,7 @@ begin
   // Never merge into an existing backup created in the same second.
   // Niemals in eine bereits in derselben Sekunde angelegte Sicherung kopieren.
   if System.SysUtils.DirectoryExists(Result) then
-    raise Exception.Create('Dieser Sicherungsordner existiert bereits. Bitte erneut versuchen.');
+    raise Exception.Create(Tr('file.protectFolderExists'));
   TDirectory.CreateDirectory(Result);
   // Copy generated Windows scripts and Compose from the installation root.
   // Erzeugte Windows-Skripte und Compose aus dem Installationsordner kopieren.
@@ -284,7 +284,7 @@ begin
   ScriptFolder := IncludeTrailingPathDelimiter(RuntimeFolder) + PaperlessScriptsFolderName;
   if not System.SysUtils.DirectoryExists(ScriptFolder) then
     if not ForceDirectories(ScriptFolder) then
-      raise Exception.Create('Skriptordner konnte nicht erstellt werden: ' + ScriptFolder);
+      raise Exception.Create(TrFmt('file.scriptFolderFailed', [ScriptFolder]));
   ScriptPath := IncludeTrailingPathDelimiter(ScriptFolder) + PaperlessPreConsumeScriptName;
   if not FileExists(ScriptPath) then
   begin
@@ -403,7 +403,7 @@ begin
     Folder := Ini.ReadString('Pfade', 'Installationspfad', '').Trim;
     if (Folder = '') or not TPath.IsPathRooted(Folder) or
        not ((Copy(Folder, 2, 2) = ':\') or (Copy(Folder, 1, 2) = '\\')) then
-      raise Exception.Create('Der gespeicherte Installationspfad ist ungültig.');
+      raise Exception.Create(Tr('file.installPathInvalid'));
     Result := ExcludeTrailingPathDelimiter(Folder);
   finally
     Ini.Free;
@@ -417,7 +417,7 @@ var
   Ini: TMemIniFile;
 begin
   if not ForceDirectories(ExtractFilePath(InstallationPathIniFile)) then
-    raise Exception.Create('Der Installationspfad kann nicht gespeichert werden.');
+    raise Exception.Create(Tr('file.installPathNotSaved'));
   Ini := TMemIniFile.Create(InstallationPathIniFile, TEncoding.UTF8);
   try
     Ini.WriteString('Pfade', 'Installationspfad', Folder);
