@@ -33,6 +33,10 @@ uses
   System.Net.URLClient, System.Net.HttpClient, System.Net.HttpClientComponent, ScriptGenerator, AppConfig, AppLogger, AppDialogs, Crypto, ExternPaperless, BackupRestoreServer;
 
 type
+  // Connection state of the external server, independent of the displayed language.
+  // Verbindungszustand des externen Servers, unabhängig von der angezeigten Sprache.
+  TExternalConnectionState = (ecsUnknown, ecsConnected, ecsDisconnected, ecsNoData, ecsChecking);
+
   TMainformFrm = class(TForm)
     StatusBar1: TStatusBar;
     Panel2: TPanel;
@@ -298,7 +302,7 @@ type
     FStartupCheckOnce: Boolean;
     FStartupInstallHost: string;
     FStartupCheckInvalidated: Boolean;
-    FExternalConnectionHeader: string;
+    FExternalConnectionState: TExternalConnectionState;
     FExternalTestTimer: TTimer;
     FExternalTestResultPath: string;
     FExternalTestInvalidated: Boolean;
@@ -1635,11 +1639,12 @@ begin
   if ExternalInstallationSelected then
   begin
     HeaderText := 'Paperless Backup Programm - Server';
-    if (FExternalConnectionHeader = 'verbunden') or
-       (FExternalConnectionHeader = 'nicht verbunden') then
-      HeaderText := HeaderText + ' ' + FExternalConnectionHeader
-    else if FExternalConnectionHeader <> '' then
-      HeaderText := HeaderText + ' - ' + FExternalConnectionHeader;
+    case FExternalConnectionState of
+      ecsConnected: HeaderText := HeaderText + ' verbunden';
+      ecsDisconnected: HeaderText := HeaderText + ' nicht verbunden';
+      ecsNoData: HeaderText := HeaderText + ' - keine Verbindungsdaten';
+      ecsChecking: HeaderText := HeaderText + ' - Verbindung wird geprüft';
+    end;
   end
   else
     HeaderText := 'Paperless Backup Programm - Lokal';
@@ -2069,7 +2074,7 @@ begin
       FChangingInstallationMode := False;
     end;
     CancelExternalStartupCheck;
-    FExternalConnectionHeader := 'nicht verbunden';
+    FExternalConnectionState := ecsDisconnected;
     if LocalInstallationSelected then FLocalStartupPending := False;
     UpdateInstallationModeHeaders;
     ProtectCustomFilesCB.Enabled := LocalInstallationSelected and not FLocalStartupPending;
@@ -2184,7 +2189,7 @@ begin
      (UseKey and (KeyFile = '')) or
      ((not UseKey) and (ReadServerSecret(SettingsPath, 'Passwort') = '')) then
   begin
-    FExternalConnectionHeader := 'keine Verbindungsdaten';
+    FExternalConnectionState := ecsNoData;
     UpdateInstallationModeHeaders;
     if ConfirmFingerprint then
       CenteredShowMessage('Bitte zuerst die vollständigen SSH-Zugangsdaten speichern.');
@@ -2193,7 +2198,7 @@ begin
   if not TryStrToInt(PortText, PortNumber) or
      (PortNumber < 1) or (PortNumber > 65535) then
   begin
-    FExternalConnectionHeader := 'nicht verbunden';
+    FExternalConnectionState := ecsDisconnected;
     UpdateInstallationModeHeaders;
     CenteredShowMessage('Paperless extern: Der gespeicherte SSH-Port ist ungültig.');
     Exit;
@@ -2201,14 +2206,14 @@ begin
   for Ch in Host do
     if not CharInSet(Ch, ['A'..'Z', 'a'..'z', '0'..'9', '.', '-', ':', '_']) then
     begin
-      FExternalConnectionHeader := 'nicht verbunden';
+      FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
       CenteredShowMessage('Paperless extern: Der gespeicherte Host ist ungültig.');
       Exit;
     end;
   if Host[1] = '-' then
   begin
-    FExternalConnectionHeader := 'nicht verbunden';
+    FExternalConnectionState := ecsDisconnected;
     UpdateInstallationModeHeaders;
     CenteredShowMessage('Paperless extern: Der gespeicherte Host ist ungültig.');
     Exit;
@@ -2216,14 +2221,14 @@ begin
   for Ch in UserName do
     if not CharInSet(Ch, ['A'..'Z', 'a'..'z', '0'..'9', '.', '-', '_']) then
     begin
-      FExternalConnectionHeader := 'nicht verbunden';
+      FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
       CenteredShowMessage('Paperless extern: Der gespeicherte Benutzername ist ungültig.');
       Exit;
     end;
   if UseKey and not FileExists(KeyFile) then
   begin
-    FExternalConnectionHeader := 'nicht verbunden';
+    FExternalConnectionState := ecsDisconnected;
     UpdateInstallationModeHeaders;
     CenteredShowMessage('Paperless extern: Die SSH-Key-Datei wurde nicht gefunden.');
     Exit;
@@ -2237,7 +2242,7 @@ begin
       FStartupCheckTimer.OnTimer := StartupCheckTimerTick;
     end;
     FStartupCheckInvalidated := False;
-    FExternalConnectionHeader := 'Verbindung wird geprüft';
+    FExternalConnectionState := ecsChecking;
     UpdateInstallationModeHeaders;
     if ConfirmFingerprint then
       ExternalConnectionStatusLbl.Caption := 'SSH-Fingerabdruck wird abgefragt ...'
@@ -2261,7 +2266,7 @@ begin
     begin
       if FStartupCheckHandle <> 0 then CloseHandle(FStartupCheckHandle);
       FStartupCheckHandle := 0;
-      FExternalConnectionHeader := 'nicht verbunden';
+      FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
       TestExternalConnectionBtn.Enabled := True;
       ExternalConnectionStatusLbl.Caption := 'Verbindung fehlgeschlagen';
@@ -2351,7 +2356,7 @@ begin
   end;
   if (TestResult = 'success') or (TestResult = 'save_failed') then
   begin
-    FExternalConnectionHeader := 'verbunden';
+    FExternalConnectionState := ecsConnected;
     ExternalConnectionStatusLbl.Caption := 'Verbindung hergestellt (SSH-Test)';
     if DetectedProject = '*' then
       ExternalConnectionStatusLbl.Caption := 'Mehrere Compose-Projekte gefunden. Projektnamen bitte prüfen.'
@@ -2396,7 +2401,7 @@ begin
       ConfirmServerInstallation(InstallHost);
     Exit;
   end;
-  FExternalConnectionHeader := 'nicht verbunden';
+  FExternalConnectionState := ecsDisconnected;
   ExternalConnectionStatusLbl.Caption := 'Verbindung fehlgeschlagen';
   UpdateInstallationModeHeaders;
   if TestResult = 'cancelled' then
@@ -2467,7 +2472,7 @@ procedure TMainformFrm.ExternalConnectionSettingsChanged(Sender: TObject);
 begin
   FExternalTestInvalidated := True;
   CancelExternalStartupCheck;
-  FExternalConnectionHeader := 'nicht verbunden';
+  FExternalConnectionState := ecsDisconnected;
   if not (csLoading in ComponentState) and Assigned(Label1) and Assigned(Label8) and
      Assigned(Label5) and Assigned(Label2) and Assigned(Label27) and Assigned(Label25) then
     UpdateInstallationModeHeaders;
@@ -2502,13 +2507,13 @@ begin
     else if TestResult = 'success' then
     begin
       ExternalConnectionStatusLbl.Caption := 'Verbindung hergestellt (SSH-Test)';
-      FExternalConnectionHeader := 'verbunden';
+      FExternalConnectionState := ecsConnected;
       UpdateInstallationModeHeaders;
     end
     else
     begin
       ExternalConnectionStatusLbl.Caption := 'Verbindung fehlgeschlagen';
-      FExternalConnectionHeader := 'nicht verbunden';
+      FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
     end;
   except
@@ -5870,7 +5875,7 @@ begin
             SuccessStatus := 'Backupvorgang abgeschlossen.'
           else
             SuccessStatus := 'Wiederherstellung abgeschlossen.';
-          if (SuccessStatus <> 'Wiederherstellung abgeschlossen.') and not IsRestoreApplyingSettings then
+          if (IsPaperlessInstallation or IsBackup) and not IsRestoreApplyingSettings then
             FinishScriptProgress(SuccessStatus, True);
           if IsPaperlessInstallation = True then
           begin
