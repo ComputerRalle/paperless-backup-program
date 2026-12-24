@@ -8,7 +8,7 @@
     "tab.backupRestore": "백업 및 복원",
     "tab.schedule": "백업 예약",
     "tab.retention": "보관",
-    "tab.mailDocument": "이메일로 문서",
+    "tab.mailDocument": "문서 이메일 발송",
     "tab.settings": "설정",
     "tab.help": "도움말",
     "settings.language.label": "언어",
