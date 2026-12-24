@@ -881,6 +881,20 @@
     "server.test.notStarted": "SSH-Test konnte nicht gestartet werden:",
     "server.test.pressEnter": "Zum Schließen Eingabetaste drücken",
     "dialog.language.title": "Sprache wählen",
-    "dialog.language.prompt": "Sie können die Sprache später in den Einstellungen ändern."
+    "dialog.language.prompt": "Sie können die Sprache später in den Einstellungen ändern.",
+    "info.containers": "Container aus der ComputerRalle Paperless docker-compose.yml",
+    "info.program": "Programm: %s – Version: %s",
+    "info.volumes": "Volumes aus der ComputerRalle Paperless docker-compose.yml",
+    "file.composeVersion": "Hier können Sie die %s-Versionsnummer eingeben",
+    "file.preConsumeHelp": "Hook vor der Verarbeitung. Befehle vor exit 0 einfügen.\n\nWird im Ordner Paperless Backup Programm PG18/scripts die Datei script-test.log mit einem Datumseintrag angelegt,\nnachdem ein Dokument in Paperless importiert wurde, funktioniert die Verarbeitung des Skripts.\nDas Skript master_pre_consume.sh kann direkt für gewünschte Verarbeitungen verwendet werden,\noder es können von diesem Skript weitere Skripte aufgerufen werden.",
+    "script.msg.savedIn": "Backup gespeichert in: %s",
+    "script.msg.unknown": "unbekannt",
+    "script.msg.versionsTitle": "Paperless Backup – Toolversionen zum Zeitpunkt des Backups",
+    "script.msg.versionsCreated": "Backup erstellt am: %s",
+    "script.msg.scheduleRemoving": "Backup-Aufgabe wird aus der Aufgabenplanung entfernt",
+    "script.msg.scheduleRemoveFailed": "Fehler beim Entfernen der Backup-Aufgabe.",
+    "script.msg.scheduleAdding": "Backup-Aufgabe wird in die Aufgabenplanung eingetragen",
+    "script.msg.scheduleDone": "Fertig",
+    "script.msg.startFromProgram": "Bitte den Servervorgang im Paperless Backup Programm starten."
   }
 }

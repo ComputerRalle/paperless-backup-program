@@ -292,22 +292,11 @@ begin
   begin
     // Use Linux LF line endings and no BOM before the shebang.
     // Linux-LF-Zeilenumbrüche und keine BOM vor der Shebang-Zeile verwenden.
-    // Record hook execution using the user-supplied bilingual template.
-    // Hook-Ausführung mit der vorgegebenen zweisprachigen Vorlage protokollieren.
+    // Record hook execution and explain the file in the selected language.
+    // Hook-Ausführung protokollieren und die Datei in der gewählten Sprache erklären.
     TFile.WriteAllBytes(ScriptPath, TEncoding.UTF8.GetBytes(
       '#!/bin/sh' + #10 +
-      '# Pre-consume hook. Add commands before exit 0.' + #10 +
-      '# Hook vor Verarbeitung. Befehle vor exit 0 einfügen.' + #10 +
-      '#' + #10 +
-      '# Wird im Ordner Paperless Backup Programm PG18/scripts die Datei script-test.log mit einem Datumseintrag angelegt,' + #10 +
-      '# nachdem ein Dokument in Paperless importiert wurde, funktioniert die Verarbeitung des scripts' + #10 +
-      '# das master_pre_consume.sh script kann direkt als script für gewünschte Verarbeitungen verwendet werden' + #10 +
-      '# oder es können von diesem script weitere, merhrere scripte aufgerufen werden ' + #10 +
-      '#####################################################################################################################' + #10 +
-      '# If the file script-test.log is created with a timestamp in the Paperless Backup Programm PG18/scripts folder' + #10 +
-      '# after a document has been imported into Paperless, the script processing is working' + #10 +
-      '# The master_pre_consume.sh script can be used directly for desired processing,' + #10 +
-      '# or additional, multiple scripts can be called from this script' + #10 +
+      '# ' + StringReplace(Tr('file.preConsumeHelp'), #10, #10 + '# ', [rfReplaceAll]) + #10 +
       'date -u >> /usr/src/paperless/scripts/script-test.log' + #10 +
       '' + #10 +
       'exit 0' + #10));

@@ -108,7 +108,7 @@ implementation
 {$R *.dfm}
 
 uses
-  Mainform, DockerComposeGenerator, ScriptGenerator, AppConfig, AppLogger, AppDialogs, AppLanguage;
+  Mainform, DockerComposeGenerator, ScriptGenerator, AppConfig, AppLogger, AppDialogs, AppLanguage, ScriptMessages;
 // Ein erzeugtes Setup-PowerShell-Skript als versteckt markieren.
 procedure MarkSetupScriptHidden(const ScriptPath: string);
 var
@@ -874,7 +874,7 @@ begin
     try
       CmdFile.Add('[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)');
       CmdFile.Add('$ErrorActionPreference = ''Stop''');
-      CmdFile.Add('');
+      AddPsFailureFunctions(CmdFile);
       CmdFile.Add('$ComposeDir = $PSScriptRoot');
       CmdFile.Add('try {');
       AddLocalOperationLock(CmdFile);
@@ -885,7 +885,7 @@ begin
       CmdFile.Add('');
       CmdFile.Add('    foreach ($File in @($ComposeFile, $EmailFile)) {');
       CmdFile.Add('        if (-not (Test-Path -LiteralPath $File -PathType Leaf)) {');
-      CmdFile.Add('            throw "Benötigte Datei fehlt: $File"');
+      CmdFile.Add('            throw ' + PsError('script.error.fileMissing', 'script.msg.fileMissing', ['$File']));
       CmdFile.Add('        }');
       CmdFile.Add('    }');
       CmdFile.Add('');
@@ -893,17 +893,17 @@ begin
       CmdFile.Add('');
       CmdFile.Add('    docker info | Out-Null');
       CmdFile.Add('    if ($LASTEXITCODE -ne 0) {');
-      CmdFile.Add('        throw ''Docker Engine ist nicht erreichbar.''');
+      CmdFile.Add('        throw ' + PsError('script.error.dockerEngine'));
       CmdFile.Add('    }');
       CmdFile.Add('');
       CmdFile.Add('    docker compose version');
       CmdFile.Add('    if ($LASTEXITCODE -ne 0) {');
-      CmdFile.Add('        throw ''Docker Compose ist nicht verfügbar.''');
+      CmdFile.Add('        throw ' + PsError('script.error.dockerCompose'));
       CmdFile.Add('    }');
       CmdFile.Add('');
       CmdFile.Add('    docker compose -f $ComposeFile config --quiet');
       CmdFile.Add('    if ($LASTEXITCODE -ne 0) {');
-      CmdFile.Add('        throw ''Die Compose-Konfiguration ist ungültig.''');
+      CmdFile.Add('        throw ' + PsError('script.error.composeInvalid'));
       CmdFile.Add('    }');
       CmdFile.Add('');
       // Set and verify Linux permissions in a temporary container before application startup.
@@ -911,11 +911,12 @@ begin
       begin
         CmdFile.Add('    docker compose -f $ComposeFile run --rm --no-deps -T --user 0 --entrypoint /bin/sh paperless -c "chmod 755 /usr/src/paperless/scripts/master_pre_consume.sh ' +
           '&& test -x /usr/src/paperless/scripts/master_pre_consume.sh"');
-        CmdFile.Add('    if ($LASTEXITCODE -ne 0) { throw ''Skript-Ausführungsrechte konnten nicht gesetzt werden.'' }');
+        CmdFile.Add('    if ($LASTEXITCODE -ne 0) { throw ' + PsError('script.error.scriptRights') + ' }');
       end;
       CmdFile.Add('    docker compose --progress plain -f $ComposeFile up -d');
       CmdFile.Add('    if ($LASTEXITCODE -ne 0) {');
-      CmdFile.Add('        throw "Containerstart fehlgeschlagen. ExitCode: $LASTEXITCODE"');
+      CmdFile.Add('        throw ' + PsError('script.error.containerStart', 'script.msg.containerExit',
+        [PsMsg('script.error.containerStart'), '$LASTEXITCODE']));
       CmdFile.Add('    }');
       CmdFile.Add('');
       CmdFile.Add('    $webReady = $false');
@@ -930,10 +931,10 @@ begin
       CmdFile.Add('        Start-Sleep -Seconds 2');
       CmdFile.Add('      } while ([DateTime]::UtcNow -lt $deadline)');
       CmdFile.Add('    } finally { $ErrorActionPreference = $oldPreference }');
-      CmdFile.Add('    if (-not $webReady) { throw ''Die Paperless-Weboberfläche wurde nicht bereit.'' }');
+      CmdFile.Add('    if (-not $webReady) { throw ' + PsMsg('script.msg.webNotReady') + ' }');
       CmdFile.Add('    exit 0');
       CmdFile.Add('} catch {');
-      CmdFile.Add('    Write-Host (''PAPERLESS_FEHLER: '' + $_.Exception.Message) -ForegroundColor Red');
+      CmdFile.Add('    Write-PaperlessFailure $_.Exception.Data[''PaperlessCode''] $_.Exception.Message');
       CmdFile.Add('    exit 1');
       CmdFile.Add('} finally {');
       CmdFile.Add('    if ($OperationLock) { $OperationLock.Dispose() }');
@@ -962,9 +963,10 @@ begin
       try
         CmdFile.Add('[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)');
         CmdFile.Add('$ErrorActionPreference = ''Stop''');
-        CmdFile.Add('function Invoke-Step([scriptblock]$Command, [string]$ErrorMessage) {');
+        AddPsFailureFunctions(CmdFile);
+        CmdFile.Add('function Invoke-Step([scriptblock]$Command, [string]$ErrorMessage, [string]$ErrorCode) {');
         CmdFile.Add('  & $Command');
-        CmdFile.Add('  if ($LASTEXITCODE -ne 0) { throw "$ErrorMessage (ExitCode $LASTEXITCODE)" }');
+        CmdFile.Add('  if ($LASTEXITCODE -ne 0) { throw (New-PaperlessError $ErrorCode ' + PsMsg('script.msg.exitCode', ['$ErrorMessage', '$LASTEXITCODE']) + ') }');
         CmdFile.Add('}');
         CmdFile.Add('function Wait-Countdown([int]$Seconds) {');
         CmdFile.Add('  for ($i = $Seconds; $i -ge 1; $i--) { Write-Host $i; Start-Sleep -Seconds 1 }');
@@ -979,23 +981,23 @@ begin
         CmdFile.Add('try {');
         AddLocalOperationLock(CmdFile);
         CmdFile.Add('  Set-Location -LiteralPath $ComposeDir');
-        CmdFile.Add('  Invoke-Step { docker compose -f $Candidate config --quiet } ''Die vorbereitete Compose-Datei ist ungültig.''');
-        CmdFile.Add('  Invoke-Step { docker compose --progress plain -f $Candidate pull } ''Aktualisierte Images konnten nicht geladen werden.''');
-        CmdFile.Add('  Invoke-Step { docker compose -f $Candidate run --rm --no-deps -T --user 0 --entrypoint chmod paperless 755 /usr/src/paperless/scripts/master_pre_consume.sh } ''Skript-Ausführungsrechte konnten nicht gesetzt werden.''');
+        CmdFile.Add('  Invoke-Step { docker compose -f $Candidate config --quiet } ' + PsMsg('script.msg.preparedComposeInvalid'));
+        CmdFile.Add('  Invoke-Step { docker compose --progress plain -f $Candidate pull } ' + PsMsg('script.msg.imagesNotLoaded'));
+        CmdFile.Add('  Invoke-Step { docker compose -f $Candidate run --rm --no-deps -T --user 0 --entrypoint chmod paperless 755 /usr/src/paperless/scripts/master_pre_consume.sh } ' + PsStepError('script.error.scriptRights'));
         CmdFile.Add('  $activate = $true');
-        CmdFile.Add('  Invoke-Step { docker compose -f $ActiveCompose stop paperless } ''Paperless konnte nicht gestoppt werden.''');
-        CmdFile.Add('  Invoke-Step { docker compose --progress plain -f $Candidate up -d db broker gotenberg tika } ''Die Basisdienste konnten nicht gestartet werden.''');
+        CmdFile.Add('  Invoke-Step { docker compose -f $ActiveCompose stop paperless } ' + PsMsg('script.msg.paperlessNotStopped'));
+        CmdFile.Add('  Invoke-Step { docker compose --progress plain -f $Candidate up -d db broker gotenberg tika } ' + PsMsg('script.msg.baseServices'));
         CmdFile.Add('  $ready = $false');
         CmdFile.Add('  for ($i = 0; $i -lt 60; $i++) {');
         CmdFile.Add('    docker compose -f $Candidate exec -T db pg_isready -q -U paperless -d paperless');
         CmdFile.Add('    if ($LASTEXITCODE -eq 0) { $ready = $true; break }');
         CmdFile.Add('    Start-Sleep -Seconds 2');
         CmdFile.Add('  }');
-        CmdFile.Add('  if (-not $ready) { throw ''PostgreSQL wurde innerhalb von 120 Sekunden nicht bereit.'' }');
+        CmdFile.Add('  if (-not $ready) { throw ' + PsError('script.error.dbTimeout') + ' }');
         CmdFile.Add('  $MigrationMayHaveRun = $true');
-        CmdFile.Add('  Invoke-Step { docker compose -f $Candidate run --rm --no-deps -T --entrypoint python3 paperless /usr/src/paperless/src/manage.py migrate --noinput } ''Django-Migration fehlgeschlagen.''');
-        CmdFile.Add('  Invoke-Step { docker compose -f $Candidate exec -T db psql -X -w -U paperless -d paperless -v ON_ERROR_STOP=1 -c ''ALTER DATABASE paperless REFRESH COLLATION VERSION;'' } ''PostgreSQL-Collation konnte nicht aktualisiert werden.''');
-        CmdFile.Add('  Invoke-Step { docker compose -f $Candidate up -d paperless } ''Paperless konnte nicht gestartet werden.''');
+        CmdFile.Add('  Invoke-Step { docker compose -f $Candidate run --rm --no-deps -T --entrypoint python3 paperless /usr/src/paperless/src/manage.py migrate --noinput } ' + PsMsg('script.msg.djangoFailed'));
+        CmdFile.Add('  Invoke-Step { docker compose -f $Candidate exec -T db psql -X -w -U paperless -d paperless -v ON_ERROR_STOP=1 -c ''ALTER DATABASE paperless REFRESH COLLATION VERSION;'' } ' + PsMsg('script.msg.collationFailed'));
+        CmdFile.Add('  Invoke-Step { docker compose -f $Candidate up -d paperless } ' + PsMsg('script.msg.paperlessNotStarted'));
         CmdFile.Add('  $webReady = $false');
         CmdFile.Add('  $deadline = [DateTime]::UtcNow.AddMinutes(3)');
         CmdFile.Add('  $probe = "import http.client,sys; c=http.client.HTTPConnection(''127.0.0.1'',8000,timeout=3); c.request(''GET'',''/''); r=c.getresponse(); sys.exit(0 if 200 <= r.status < 400 or r.status in (401,403) else 1)"');
@@ -1008,7 +1010,7 @@ begin
         CmdFile.Add('      Start-Sleep -Seconds 2');
         CmdFile.Add('    } while ([DateTime]::UtcNow -lt $deadline)');
         CmdFile.Add('  } finally { $ErrorActionPreference = $oldPreference }');
-        CmdFile.Add('  if (-not $webReady) { throw ''Die Paperless-Weboberfläche wurde nicht bereit.'' }');
+        CmdFile.Add('  if (-not $webReady) { throw ' + PsMsg('script.msg.webNotReady') + ' }');
         CmdFile.Add('  if ($Candidate -ne $ActiveCompose) {');
         CmdFile.Add('    $previous = $Candidate + ''.old''');
         CmdFile.Add('    [IO.File]::Replace($Candidate, $ActiveCompose, $previous)');
@@ -1017,13 +1019,14 @@ begin
         CmdFile.Add('  exit 0');
         CmdFile.Add('} catch {');
         CmdFile.Add('  $detail = $_.Exception.Message');
+        CmdFile.Add('  $detailCode = $_.Exception.Data[''PaperlessCode'']');
         CmdFile.Add('  if ($activate -and -not $MigrationMayHaveRun) {');
-        CmdFile.Add('    try { Invoke-Step { docker compose -f $ActiveCompose up -d --pull never } ''Bisherige Dienste konnten nicht wieder gestartet werden.'' }');
+        CmdFile.Add('    try { Invoke-Step { docker compose -f $ActiveCompose up -d --pull never } ' + PsMsg('script.msg.previousServices') + ' }');
         CmdFile.Add('    catch { $detail += '' '' + $_.Exception.Message }');
         CmdFile.Add('  } elseif ($MigrationMayHaveRun) {');
-        CmdFile.Add('    $detail += '' Die Datenbank könnte bereits migriert sein. Die bisherige Compose-Datei wurde für die Fehlerbehebung erhalten.''');
+        CmdFile.Add('    $detail = ' + PsMsg('script.msg.maybeMigrated', ['$detail']));
         CmdFile.Add('  }');
-        CmdFile.Add('  Write-Host (''PAPERLESS_FEHLER: '' + $detail) -ForegroundColor Red');
+        CmdFile.Add('  Write-PaperlessFailure $detailCode $detail');
         CmdFile.Add('  exit 1');
         CmdFile.Add('} finally {');
         CmdFile.Add('  if ($OperationLock) { $OperationLock.Dispose() }');
@@ -1247,14 +1250,14 @@ begin
     Keys[6] := 'Busybox-Version';
 
     for I := 0 to High(Keys) do
-      Versions[I] := Ini.ReadString('Versionen', Keys[I], 'unbekannt');
+      Versions[I] := Ini.ReadString('Versionen', Keys[I], Tr('script.msg.unknown'));
 
-    Txt.Add('Paperless Backup – Toolversionen zum Zeitpunkt des Backups');
+    Txt.Add(Tr('script.msg.versionsTitle'));
     Txt.Add('---------------------------------------------------------');
     for I := 0 to High(Keys) do
       Txt.Add(Keys[I] + ': ' + Versions[I]);
     Txt.Add('');
-    Txt.Add('Backup erstellt am: ' + DateTimeToStr(Now));
+    Txt.Add(TrFmt('script.msg.versionsCreated', [DateTimeToStr(Now)]));
 
     // Write the version file into the backup subfolder.
     // Die Versionsdatei in den Backup-Unterordner schreiben.

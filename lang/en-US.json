@@ -881,6 +881,20 @@
     "server.test.notStarted": "The SSH test could not be started:",
     "server.test.pressEnter": "Press Enter to close",
     "dialog.language.title": "Choose language",
-    "dialog.language.prompt": "You can change the language later in the settings."
+    "dialog.language.prompt": "You can change the language later in the settings.",
+    "info.containers": "Containers from the ComputerRalle Paperless docker-compose.yml",
+    "info.program": "Program: %s – version: %s",
+    "info.volumes": "Volumes from the ComputerRalle Paperless docker-compose.yml",
+    "file.composeVersion": "You can enter the %s version number here",
+    "file.preConsumeHelp": "Pre-consume hook. Add commands before exit 0.\n\nIf the file script-test.log is created with a timestamp in the Paperless Backup Programm PG18/scripts folder\nafter a document has been imported into Paperless, the script processing is working.\nThe master_pre_consume.sh script can be used directly for desired processing,\nor additional scripts can be called from this script.",
+    "script.msg.savedIn": "Backup saved in: %s",
+    "script.msg.unknown": "unknown",
+    "script.msg.versionsTitle": "Paperless Backup – tool versions at the time of the backup",
+    "script.msg.versionsCreated": "Backup created on: %s",
+    "script.msg.scheduleRemoving": "Removing the backup task from Task Scheduler",
+    "script.msg.scheduleRemoveFailed": "The backup task could not be removed.",
+    "script.msg.scheduleAdding": "Adding the backup task to Task Scheduler",
+    "script.msg.scheduleDone": "Done",
+    "script.msg.startFromProgram": "Please start the server operation in the Paperless Backup Program."
   }
 }

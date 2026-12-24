@@ -1,34 +1,70 @@
-﻿// Show the output of generated scripts in the selected language.
-// Die Ausgabe der erzeugten Skripte in der gewählten Sprache anzeigen.
+﻿// Texts of the generated scripts in the selected language.
+// Texte der erzeugten Skripte in der gewählten Sprache.
 unit ScriptMessages;
 
 interface
 
-// The generated scripts always write German, so their markers and exit handling stay the same
-// and scripts created by older versions or in another language can be shown as well.
-// Known lines are matched with the German texts of the keys "script.msg.*" and "script.error.*" in
-// de-DE.json. These German texts must therefore stay identical to the script output.
-// Unknown lines, for example Docker output, are returned unchanged.
-// Die erzeugten Skripte schreiben immer Deutsch. Markierungen und Exitcodes bleiben damit
-// gleich, und Skripte älterer Versionen oder aus einer anderen Sprache lassen sich ebenfalls anzeigen.
-// Bekannte Zeilen werden über die deutschen Texte der Schlüssel "script.msg.*" und "script.error.*" in
-// de-DE.json erkannt. Diese deutschen Texte müssen daher genau der Skriptausgabe entsprechen.
-// Unbekannte Zeilen, zum Beispiel Docker-Ausgaben, bleiben unverändert.
+uses
+  System.SysUtils;
+
+const
+  // Start of the last output line of a failed local script, followed by the error code, ':' and the text.
+  // Beginn der letzten Ausgabezeile eines fehlgeschlagenen lokalen Skripts, danach Fehlercode, ':' und Text.
+  ScriptFailureMarker = 'PAPERLESS_FAILURE:';
+
+// Return a text from the language file as a complete string expression for the script being generated.
+// Each "%s" of the text is replaced by the matching expression of that script language, for example '$Name'.
+// Results are never recognized by these texts; the scripts report them with codes such as ScriptFailureMarker.
+// Einen Text der Sprachdatei als vollständigen Zeichenkettenausdruck für das erzeugte Skript liefern.
+// Jedes "%s" des Textes wird durch den passenden Ausdruck dieser Skriptsprache ersetzt, zum Beispiel '$Name'.
+// Ergebnisse werden nie an diesen Texten erkannt; die Skripte melden sie mit Codes wie ScriptFailureMarker.
+function PsMsg(const Key: string): string; overload;
+function PsMsg(const Key: string; const Args: array of string): string; overload;
+// Shell arguments are inserted in double quotes. ShText quotes an already complete text.
+// Shell-Argumente werden in doppelte Anführungszeichen gesetzt. ShText maskiert einen bereits fertigen Text.
+function ShMsg(const Key: string): string; overload;
+function ShMsg(const Key: string; const Args: array of string): string; overload;
+function ShText(Text: string): string;
+function PyMsg(const Key: string): string; overload;
+function PyMsg(const Key: string; const Args: array of string): string; overload;
+// PowerShell errors that the program explains. The language key ErrorKey is also the error code.
+// PowerShell-Fehler, die das Programm erklärt. Der Sprachschlüssel ErrorKey ist zugleich der Fehlercode.
+function PsError(const ErrorKey: string): string; overload;
+function PsError(const ErrorKey, TextKey: string; const Args: array of string): string; overload;
+// The message and code arguments of Invoke-DockerStep and Invoke-Step.
+// Die Argumente für Meldung und Code von Invoke-DockerStep und Invoke-Step.
+function PsStepError(const ErrorKey: string): string;
+// Language key of a known error in the last output line of a local script, otherwise ''.
+// Sprachschlüssel eines bekannten Fehlers in der letzten Ausgabezeile eines lokalen Skripts, sonst ''.
+function ScriptErrorKey(const Line: string; out IsFailure: Boolean): string;
+
+// Scripts of older program versions always wrote German. The functions below show such output, logs and
+// messages of server containers that are still present in the selected language.
+// They match the lines with the German texts of the keys "script.msg.*" and "script.error.*" in de-DE.json,
+// so the German wording of existing keys must not change. Other lines, for example from Docker, stay unchanged.
+// Skripte älterer Programmversionen schrieben immer Deutsch. Die folgenden Funktionen zeigen solche Ausgaben,
+// Protokolle und Meldungen noch vorhandener Servercontainer in der gewählten Sprache.
+// Sie erkennen die Zeilen an den deutschen Texten der Schlüssel "script.msg.*" und "script.error.*" in de-DE.json,
+// daher darf der deutsche Wortlaut vorhandener Schlüssel nicht geändert werden. Andere Zeilen, etwa von Docker, bleiben gleich.
 function TranslateScriptText(const Text: string): string;
-// Translate the known lines of a script log. Call this only after the result of the script has been read.
+// Translate the known German lines of an older script log. Call this only after the result of the script has been read.
 // Logs are for reading only; a log that is still in use or cannot be translated stays German.
-// Die bekannten Zeilen eines Skriptprotokolls übersetzen. Erst aufrufen, wenn das Skriptergebnis gelesen ist.
+// Die bekannten deutschen Zeilen eines älteren Skriptprotokolls übersetzen. Erst aufrufen, wenn das Skriptergebnis gelesen ist.
 // Protokolle dienen nur zum Lesen; ein noch benutztes oder nicht übersetzbares Protokoll bleibt deutsch.
 procedure TranslateScriptLogFile(const FileName: string);
 
 implementation
 
 uses
-  Winapi.Windows, System.SysUtils, System.Classes, System.Generics.Collections, System.Generics.Defaults,
+  Winapi.Windows, System.Classes, System.Generics.Collections, System.Generics.Defaults,
   AppLanguage, AppLogger;
 
 const
+  // Language of the scripts of older program versions.
+  // Sprache der Skripte älterer Programmversionen.
   ScriptLanguageCode = 'de-DE';
+  ErrorKeyPrefix = 'script.error.';
+  LegacyFailureMarker = 'PAPERLESS_FEHLER: ';
   // Markers such as "FEHLER: " are always removed first, so the rest is matched as a whole line.
   // Markierungen wie "FEHLER: " werden immer zuerst abgetrennt, damit der Rest als ganze Zeile erkannt wird.
   PrefixKeys = 'script.msg.prefix.';
@@ -64,6 +100,136 @@ begin
     Delete(Rest, 1, Position + 1);
   until False;
   Result := Result + [StringReplace(Rest, '%%', '%', [rfReplaceAll])];
+end;
+
+// Join the fixed parts of a text and the arguments. QuotePart and QuoteArg know the script language.
+// Die festen Teile eines Textes und die Argumente verbinden. QuotePart und QuoteArg kennen die Skriptsprache.
+function BuildMessage(const Key: string; const Args: array of string; const Separator: string;
+  const QuotePart, QuoteArg: TFunc<string, string>): string;
+var
+  Parts: TArray<string>;
+  I: Integer;
+begin
+  Parts := SplitPlaceholders(Tr(Key));
+  // A value must not get lost if a translation has too few placeholders.
+  // Ein Wert darf nicht verloren gehen, wenn eine Übersetzung zu wenige Platzhalter hat.
+  while Length(Parts) <= Length(Args) do Parts := Parts + [''];
+  Result := QuotePart(Parts[0]);
+  for I := 0 to High(Args) do
+  begin
+    Result := Result + Separator + QuoteArg(Args[I]);
+    if Parts[I + 1] <> '' then Result := Result + Separator + QuotePart(Parts[I + 1]);
+  end;
+end;
+
+function PsText(Text: string): string;
+var
+  C: Char;
+begin
+  // PowerShell also accepts typographic single quotes as string delimiters.
+  // PowerShell akzeptiert auch typografische einfache Anführungszeichen als Zeichenkettengrenzen.
+  Result := '''';
+  for C in Text do
+  begin
+    Result := Result + C;
+    if (C = '''') or ((C >= #$2018) and (C <= #$201B)) then Result := Result + C;
+  end;
+  Result := Result + '''';
+end;
+
+function PsMsg(const Key: string): string;
+begin
+  Result := PsMsg(Key, []);
+end;
+
+function PsMsg(const Key: string; const Args: array of string): string;
+begin
+  Result := BuildMessage(Key, Args, ' + ', PsText,
+    function(Value: string): string
+    begin
+      Result := Value;
+    end);
+  if Length(Args) > 0 then Result := '(' + Result + ')';
+end;
+
+function ShText(Text: string): string;
+begin
+  Result := '''' + StringReplace(Text, '''', '''\''''', [rfReplaceAll]) + '''';
+end;
+
+function ShMsg(const Key: string): string;
+begin
+  Result := ShMsg(Key, []);
+end;
+
+function ShMsg(const Key: string; const Args: array of string): string;
+begin
+  Result := BuildMessage(Key, Args, '', ShText,
+    function(Value: string): string
+    begin
+      Result := '"' + Value + '"';
+    end);
+end;
+
+function PyText(Text: string): string;
+begin
+  Result := '"' + StringReplace(StringReplace(Text, '\', '\\', [rfReplaceAll]), '"', '\"', [rfReplaceAll]) + '"';
+end;
+
+function PyMsg(const Key: string): string;
+begin
+  Result := PyMsg(Key, []);
+end;
+
+function PyMsg(const Key: string; const Args: array of string): string;
+begin
+  Result := BuildMessage(Key, Args, ' + ', PyText,
+    function(Value: string): string
+    begin
+      Result := 'str(' + Value + ')';
+    end);
+  if Length(Args) > 0 then Result := '(' + Result + ')';
+end;
+
+function PsError(const ErrorKey: string): string;
+begin
+  Result := PsError(ErrorKey, ErrorKey, []);
+end;
+
+function PsError(const ErrorKey, TextKey: string; const Args: array of string): string;
+begin
+  Result := '(New-PaperlessError ' + PsText(ErrorKey) + ' ' + PsMsg(TextKey, Args) + ')';
+end;
+
+function PsStepError(const ErrorKey: string): string;
+begin
+  Result := PsMsg(ErrorKey) + ' ' + PsText(ErrorKey);
+end;
+
+function ScriptErrorKey(const Line: string; out IsFailure: Boolean): string;
+var
+  Entry: TPair<string, string>;
+  Detail: string;
+begin
+  Result := '';
+  IsFailure := True;
+  if Line.StartsWith(ScriptFailureMarker) then
+  begin
+    Detail := Copy(Line, Length(ScriptFailureMarker) + 1, MaxInt);
+    Detail := Copy(Detail, 1, Pos(':', Detail) - 1);
+    // Accept only known codes; anything else is an unexplained error.
+    // Nur bekannte Codes annehmen; alles andere ist ein nicht erklärter Fehler.
+    if Detail.StartsWith(ErrorKeyPrefix) and (Tr(Detail) <> Detail) then Result := Detail;
+    Exit;
+  end;
+  IsFailure := Line.StartsWith(LegacyFailureMarker);
+  if not IsFailure then Exit;
+  // Scripts generated before the spelling correction wrote two texts with ASCII replacements.
+  // Skripte aus der Zeit vor der Rechtschreibkorrektur schrieben zwei Texte mit ASCII-Ersatz.
+  Detail := Copy(Line, Length(LegacyFailureMarker) + 1, MaxInt)
+    .Replace('Zuruecksetzen', 'Zurücksetzen').Replace('Ausfuehrungsrechte', 'Ausführungsrechte');
+  for Entry in ReadLanguageTexts(ScriptLanguageCode) do
+    if Entry.Key.StartsWith(ErrorKeyPrefix) and Detail.StartsWith(Entry.Value) then Exit(Entry.Key);
 end;
 
 // Sort the patterns so the one with the most fixed text is tried first.
@@ -305,8 +471,8 @@ var
   Start, Finish, LineNumber: Integer;
   Translated: string;
 begin
-  // German output is shown exactly as written by the script.
-  // Deutsche Ausgabe genau so anzeigen, wie das Skript sie geschrieben hat.
+  // German output of older scripts is shown exactly as written.
+  // Deutsche Ausgabe älterer Skripte genau so anzeigen, wie sie geschrieben wurde.
   if (Text = '') or SameText(CurrentLanguageCode, ScriptLanguageCode) then Exit(Text);
   if not PatternsLoaded then LoadPatterns;
   Result := '';
@@ -334,6 +500,10 @@ end;
 
 function TranslateScriptText(const Text: string): string;
 begin
+  // Show only the text after the marker and the error code.
+  // Nur den Text nach der Markierung und dem Fehlercode anzeigen.
+  if Text.StartsWith(ScriptFailureMarker) then
+    Exit(Copy(Text, Pos(':', Text, Length(ScriptFailureMarker) + 1) + 1, MaxInt));
   Result := TranslateLines(Text, False);
 end;
 

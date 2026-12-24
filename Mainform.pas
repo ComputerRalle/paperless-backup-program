@@ -334,6 +334,7 @@ type
       const VersionTags: TArray<string> = nil);
     procedure EndServerBackupCheck;
     procedure TranslateBackupLogs;
+    procedure RefreshPlannedBackupScript;
     procedure ServerBackupCheckTimerTick(Sender: TObject);
     function ReadNextServerWorkerStatus(const ProgressPath: string): Boolean;
     function ConfirmServerRestore(const BackupFolder: string): Boolean;
@@ -573,13 +574,13 @@ function EstimateRestoreDurationText(const SizeBytes: Int64): string;
 var
   Minutes: Integer;
 begin
-  Result := 'unbekannt';
+  Result := 'unknown';
   if SizeBytes <= 0 then Exit;
   Minutes := Ceil(EstimateRestoreDurationSeconds(SizeBytes) / 60.0);
   if Minutes < 60 then
-    Result := 'ca. ' + IntToStr(Minutes) + ' Minuten'
+    Result := 'about ' + IntToStr(Minutes) + ' minutes'
   else
-    Result := Format('ca. %d Std. %d Min.', [Minutes div 60, Minutes mod 60]);
+    Result := Format('about %d h %d min', [Minutes div 60, Minutes mod 60]);
 end;
 // Read only an unambiguous literal Compose key; do not interpret YAML or Compose interpolation.
 // Nur einen eindeutigen literalen Compose-Schlüssel lesen; keine YAML- oder Compose-Ausdrücke interpretieren.
@@ -736,10 +737,10 @@ begin
       try
         Lines.LoadFromStream(ResponseStream, TEncoding.UTF8);
         if Lines.Count = 0 then
-          raise Exception.Create('Die Versionsdatei ist leer.');
+          raise Exception.Create('The version file is empty.');
         DownloadVersion := Trim(Lines[0]);
         if not TryCompareProgramVersions(DownloadVersion, ProgramVersion, Comparison) then
-          raise Exception.Create('Ungültige Versionsangabe.');
+          raise Exception.Create('Invalid version number.');
       finally
         Lines.Free;
       end;
@@ -954,12 +955,45 @@ function TMainformFrm.PowerShellQuote(const Value: string): string;
 begin
   Result := '''' + StringReplace(Value, '''', '''''', [rfReplaceAll]) + '''';
 end;
-// Translate the backup logs. Scheduled backups run without this program, so their log is also handled at startup.
-// Die Backup-Protokolle übersetzen. Geplante Backups laufen ohne dieses Programm, daher auch beim Start.
+// Translate the German lines that scripts of older program versions wrote to the backup logs.
+// Die deutschen Zeilen übersetzen, die Skripte älterer Programmversionen in die Backup-Protokolle geschrieben haben.
 procedure TMainformFrm.TranslateBackupLogs;
 begin
   TranslateScriptLogFile(IncludeTrailingPathDelimiter(AppDataFolder) + ManualBackupLogFileName);
   TranslateScriptLogFile(IncludeTrailingPathDelimiter(AppDataFolder) + PlannedBackupLogFileName);
+end;
+// Bring an existing planned script to the current script version and language before its next run.
+// It runs without this program, so its texts are fixed when it is written.
+// Ein vorhandenes geplantes Skript vor dem nächsten Lauf auf die aktuelle Skriptversion und Sprache bringen.
+// Es läuft ohne dieses Programm, daher stehen seine Texte beim Schreiben fest.
+procedure TMainformFrm.RefreshPlannedBackupScript;
+var
+  Ini: TAppSettingsIni;
+  ComposeFile, PlannedScript, Header: string;
+begin
+  if not LocalInstallationSelected or ExternalInstallationSelected or not InstallationPathReady then Exit;
+  Ini := TAppSettingsIni.Create(IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName);
+  try
+    ComposeFile := Ini.ReadString('Pfade', 'DockerComposePfad', '').Trim;
+  finally
+    Ini.Free;
+  end;
+  if (ComposeFile <> '') and System.SysUtils.DirectoryExists(ComposeFile) then
+    ComposeFile := TPath.Combine(ComposeFile, DockerComposeFileName);
+  if not FileExists(ComposeFile) then Exit;
+  PlannedScript := TPath.Combine(ExtractFilePath(ComposeFile), 'paperless-backup-geplant.ps1');
+  if not FileExists(PlannedScript) then Exit;
+  try
+    Header := LocalBackupScriptHeader + sLineBreak;
+    if not TFile.ReadAllText(PlannedScript, TEncoding.UTF8).StartsWith(Header) then
+      CreateBackupPlanScript(ComposeFile);
+  except
+    on E: Exception do
+    begin
+      LogWarning('Planned backup script could not be refreshed: ' + E.Message);
+      CenteredShowMessage(TrFmt('schedule.taskScriptNotUpdated', [E.Message]));
+    end;
+  end;
 end;
 // Leert die temporäre Statusdatei vor dem Skriptlauf, damit keine Zeile eines vorherigen Laufs angezeigt wird.
 function TMainformFrm.PrepareScriptOutputLog: string;
@@ -1023,61 +1057,19 @@ end;
 // Show only known, non-sensitive failure descriptions from the script marker.
 // Nur bekannte, nicht vertrauliche Fehlerbeschreibungen aus der Skriptmarkierung anzeigen.
 function TMainformFrm.ScriptFailureMessage(const OutputLogPath: string; ExitCode: DWORD): string;
-const
-  Marker = 'PAPERLESS_FEHLER: ';
-  KnownErrors: array[0..29] of string = (
-    'Fehler beim Sichern von data', 'Fehler beim Sichern von db_data',
-    'Fehler beim Sichern von export', 'Fehler beim Sichern von media',
-    'Fehler beim Wiederherstellen von data', 'Fehler beim Wiederherstellen von media',
-    'Fehler beim Wiederherstellen von export', 'Fehler beim Erstellen des UTF-8-PostgreSQL-Dumps im Container.',
-    'Fehler beim Kopieren des PostgreSQL-Dumps in den Backupordner.', 'Fehler beim Stoppen der Container.',
-    'Fehler beim Starten der Container.', 'Fehler beim Starten von Datenbank und Broker.',
-    'Fehler beim Zurücksetzen des public Schemas.', 'Fehler beim Wiederherstellen der PostgreSQL-Datenbank.',
-    'Migrationsstand konnte nicht gelesen werden.', 'Erforderlicher Migrationsstand nicht erreicht. Paperless bleibt gestoppt.',
-    'Unbekannter Paperless-Migrationsstand. Abbruch.', 'Migration auf die Zielversion fehlgeschlagen.',
-    'Fehler beim Bereinigen nicht verwendeter Volumes.', 'Fehler beim Bereinigen nicht verwendeter Docker-Images.',
-    'Docker Engine ist nicht erreichbar.', 'Docker Compose ist nicht verfügbar.',
-    'Die Compose-Konfiguration ist ungültig.', 'Benötigte Datei fehlt:',
-    'Containerstart fehlgeschlagen.', 'Skript-Ausführungsrechte konnten nicht gesetzt werden.',
-    'Fehler beim Herunterladen aktualisierter Images.', 'Fehler beim Aktualisieren der PostgreSQL Collation Version.',
-    'PostgreSQL wurde innerhalb von 120 Sekunden nicht bereit.', 'Fehler: Datenbank-Dump fehlt:');
-  // Language keys for KnownErrors, in the same order. The scripts themselves always write German.
-  // Sprachschlüssel zu KnownErrors in gleicher Reihenfolge. Die Skripte selbst schreiben immer Deutsch.
-  ErrorKeys: array[0..29] of string = (
-    'script.error.dataBackup', 'script.error.dbDataBackup', 'script.error.exportBackup',
-    'script.error.mediaBackup', 'script.error.dataRestore', 'script.error.mediaRestore',
-    'script.error.exportRestore', 'script.error.dumpCreate', 'script.error.dumpCopy',
-    'script.error.containersStop', 'script.error.containersStart', 'script.error.dbBrokerStart',
-    'script.error.schemaReset', 'script.error.dbRestore', 'script.error.migrationRead',
-    'script.error.migrationNotReached', 'script.error.migrationUnknown', 'script.error.migrationFailed',
-    'script.error.volumePrune', 'script.error.imagePrune', 'script.error.dockerEngine',
-    'script.error.dockerCompose', 'script.error.composeInvalid', 'script.error.fileMissing',
-    'script.error.containerStart', 'script.error.scriptRights', 'script.error.imageDownload',
-    'script.error.collation', 'script.error.dbTimeout', 'script.error.dumpMissing');
 var
-  Line, Detail: string;
-  I: Integer;
+  ErrorKey: string;
+  IsFailure: Boolean;
 begin
   Result := TrFmt('script.failed', [IntToStr(ExitCode)]);
-  Line := ReadLastScriptOutputLine(OutputLogPath, '');
-  if not Line.StartsWith(Marker) then
+  ErrorKey := ScriptErrorKey(ReadLastScriptOutputLine(OutputLogPath, ''), IsFailure);
+  if not IsFailure then
     Exit(Result + sLineBreak + Tr('script.causeUnknown'));
-  Detail := Copy(Line, Length(Marker) + 1, MaxInt);
-  // Match messages from scripts generated before the spelling correction.
-  // Meldungen aus älteren Skripten für die Anzeige vereinheitlichen.
-  Detail := Detail.Replace('Fehler beim Zuruecksetzen des public Schemas.',
-    'Fehler beim Zurücksetzen des public Schemas.');
-  Detail := Detail.Replace('Skript-Ausfuehrungsrechte konnten nicht gesetzt werden.',
-    'Skript-Ausführungsrechte konnten nicht gesetzt werden.');
-  for I := Low(KnownErrors) to High(KnownErrors) do
-    if Detail.StartsWith(KnownErrors[I]) then
-    begin
-      Result := Result + sLineBreak + sLineBreak + Tr(ErrorKeys[I]);
-      if IsBackup or IsUpdate or PaperlessUpdate or IsRestoreApplyingSettings then
-        Result := Result + sLineBreak + sLineBreak + Tr('script.maybeStopped');
-      Exit;
-    end;
-  Result := Result + sLineBreak + Tr('script.causeUncertain');
+  if ErrorKey = '' then
+    Exit(Result + sLineBreak + Tr('script.causeUncertain'));
+  Result := Result + sLineBreak + sLineBreak + Tr(ErrorKey);
+  if IsBackup or IsUpdate or PaperlessUpdate or IsRestoreApplyingSettings then
+    Result := Result + sLineBreak + sLineBreak + Tr('script.maybeStopped');
 end;
 // Shorten long script status texts for the label.
 // Lange Skriptstatus-Texte für das Label kürzen.
@@ -1146,8 +1138,6 @@ begin
     Result := Max(Result, 90);
   if Text.Contains('started') or Text.Contains('running') then
     Result := Max(Result, 95);
-  if Text.Contains('systeme starten') then
-    Result := Max(Result, 96);
   if Result > 96 then
     Result := 96;
 end;
@@ -3153,11 +3143,11 @@ begin
               [ServerInstallFolder, ComposeProjectName, IntToStr(ServerInstallWebPort)]);
           end;
         end
-        else if not Caption.StartsWith('Paperless') then
+        else if not OperationCancelled then
           Caption := Tr('server.install.failed');
       end;
-      // Translate only after the checks above have read the original script text.
-      // Erst übersetzen, nachdem die Prüfungen oben den Originaltext des Skripts gelesen haben.
+      // Server containers started by an older program version still report in German.
+      // Von einer älteren Programmversion gestartete Servercontainer melden sich noch auf Deutsch.
       Caption := TranslateScriptText(Caption);
       MessageText := TranslateScriptText(MessageText);
       TranslateScriptLogFile(FServerBackupLogPath);
@@ -3395,6 +3385,7 @@ end;
 // Den Backup-Zielordner auswählen, speichern und die Backup-Skripte erstellen.
 procedure TMainformFrm.StartPaperlessBackupBtnClick(Sender: TObject);
 var
+  LocationNote: string;
   FolderDialog: TFileOpenDialog;
   Ini:TAppSettingsIni;
   StoredPath: string;
@@ -3566,8 +3557,11 @@ begin
           ExcludeTrailingPathDelimiter(DefaultFolder)) then
         begin
           try
-            TFile.AppendAllText(IncludeTrailingPathDelimiter(DefaultFolder) + 'Wo ist mein Paperless Backup.txt',
-              'Backup gespeichert in: ' + BackupPath + sLineBreak);
+            // Earlier entries may still be German.
+            // Frühere Einträge können noch deutsch sein.
+            LocationNote := IncludeTrailingPathDelimiter(DefaultFolder) + 'Wo ist mein Paperless Backup.txt';
+            TranslateScriptLogFile(LocationNote);
+            TFile.AppendAllText(LocationNote, TrFmt('script.msg.savedIn', [BackupPath]) + sLineBreak, TEncoding.UTF8);
           except
             on E: Exception do LogWarning('Backup location note could not be written: ' + E.Message);
           end;
@@ -3905,6 +3899,7 @@ begin
   UpdateInstallationModeHeaders;
   UpdateScheduleHints;
   if InstallationPathReady then TranslateBackupLogs;
+  RefreshPlannedBackupScript;
   LanguageHintLbl.Visible := True;
 end;
 
@@ -4982,7 +4977,6 @@ end;
 procedure TMainformFrm.LoadScheduleSettings;
 var
   Ini: TAppSettingsIni;
-  ComposeFile, PlannedScript: string;
 begin
   Ini := TAppSettingsIni.Create(IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName);
   try
@@ -5012,32 +5006,11 @@ begin
     except
       KeepBackupsSpE.Value := 0;
     end;
-    ComposeFile := Ini.ReadString('Pfade', 'DockerComposePfad', '').Trim;
   finally
     Ini.Free;
   end;
 
-  // Upgrade an existing generated task script in place before its next scheduled run.
-  // Ein vorhandenes Aufgabenskript vor dem nächsten geplanten Lauf am selben Pfad aktualisieren.
-  if LocalInstallationSelected and not ExternalInstallationSelected and InstallationPathReady then
-  begin
-    if System.SysUtils.DirectoryExists(ComposeFile) then
-      ComposeFile := TPath.Combine(ComposeFile, DockerComposeFileName);
-    if FileExists(ComposeFile) then
-    begin
-      PlannedScript := TPath.Combine(ExtractFilePath(ComposeFile), 'paperless-backup-geplant.ps1');
-      try
-        if FileExists(PlannedScript) and not TFile.ReadAllText(PlannedScript, TEncoding.UTF8).StartsWith(LocalBackupScriptMarker) then
-          CreateBackupPlanScript(ComposeFile);
-      except
-        on E: Exception do
-        begin
-          LogWarning('Planned backup script could not be refreshed: ' + E.Message);
-          CenteredShowMessage(TrFmt('schedule.taskScriptNotUpdated', [E.Message]));
-        end;
-      end;
-    end;
-  end;
+  RefreshPlannedBackupScript;
 
   // Update the UI after loading settings.
   // Die Oberfläche nach dem Laden der Einstellungen aktualisieren.
@@ -5822,7 +5795,7 @@ begin
           BackupSizeBytes := GetDirectorySizeBytes(BackupFolder);
           RestoreEstimatedSeconds := EstimateRestoreDurationSeconds(BackupSizeBytes);
           RestoreEstimateText := 'Restore estimate available';
-          RestoreEstimateLogText := Format('Backup-Größe: %s. Geschätzte Wiederherstellungsdauer: %s.',
+          RestoreEstimateLogText := Format('backup size %s, estimated duration %s.',
             [FormatByteSize(BackupSizeBytes), EstimateRestoreDurationText(BackupSizeBytes)]);
           BackupWiederherProgNeuStartLbl.Caption := Tr('restore.preparing');
           LogInfo('Restore estimate for "' + BackupFolder + '": ' + RestoreEstimateLogText);
@@ -6040,10 +6013,6 @@ begin
           ExitCode := High(DWORD);
         CloseHandle(ProcessInfo.hProcess);
         CloseHandle(ProcessInfo.hThread);
-        // The result is already fixed by the exit code; now show the log in the selected language.
-        // Das Ergebnis steht durch den Exitcode bereits fest; nun das Protokoll in der gewählten Sprache zeigen.
-        if FLocalRestoreActive then TranslateScriptLogFile(FLocalRestoreLogPath)
-        else if IsBackup then TranslateBackupLogs;
         Sleep(1000);
         if ExitCode = 0 then
         begin
@@ -6416,6 +6385,11 @@ begin
 end;
 
 
+const
+  // Language-independent start of the volume list in ContainerUndVolumesInfo.txt.
+  // Sprachunabhängiger Beginn der Volume-Liste in ContainerUndVolumesInfo.txt.
+  ContainerInfoVolumeSection = '[volumes]';
+
 // Detect container and volume names and write them to a small helper text file.
 // Container- und Volume-Namen erkennen und in eine kleine Hilfsdatei schreiben.
 procedure TMainformFrm.WriteComposeContainerAndVolumeInfo(const ComposePath: string);
@@ -6437,8 +6411,8 @@ begin
   ContainerLines := TStringList.Create;
   VolumeLines := TStringList.Create;
   try
-    SL.Add('Container aus der ComputerRalle Paperless docker-compose.yml');
-    SL.Add('Programm: ' + ExtractFileName(Application.ExeName) + ' – Version: ' + GetFileVersion(Application.ExeName));
+    SL.Add(Tr('info.containers'));
+    SL.Add(TrFmt('info.program', [ExtractFileName(Application.ExeName), GetFileVersion(Application.ExeName)]));
     SL.Add('');
 
     CmdOutput := ExecuteShellCommand('docker', 'compose -f "' + ComposeYmlPath + '" ps --format "{{.Name}}"');
@@ -6446,7 +6420,8 @@ begin
     SL.AddStrings(ContainerLines);
 
     SL.Add('');
-    SL.Add('Volumes aus der ComputerRalle Paperless docker-compose.yml');
+    SL.Add(ContainerInfoVolumeSection);
+    SL.Add(Tr('info.volumes'));
 
     CmdOutput := ExecuteShellCommand('docker', 'volume ls --format "{{.Name}}"');
     VolumeLines.Text := Trim(CmdOutput);
@@ -6612,17 +6587,20 @@ begin
 
       if Line = '' then Continue;
 
-      if Line.StartsWith('Volumes aus') then
+      // Files written by older program versions have only the German heading.
+      // Dateien älterer Programmversionen enthalten nur die deutsche Überschrift.
+      if (Line = ContainerInfoVolumeSection) or Line.StartsWith('Volumes aus') then
       begin
         InVolumeSection := True;
         Continue;
       end;
 
+      // Headings contain spaces, container and volume names never do.
+      // Überschriften enthalten Leerzeichen, Container- und Volume-Namen nie.
+      if Line.Contains(' ') then Continue;
+
       if not InVolumeSection then
       begin
-        if Line.StartsWith('Container aus') then Continue;
-        if Line.StartsWith('Programm:') then Continue;
-
         if Line.Contains('-db-') then
           PaperlessDBName := Line
         else if Line.Contains('-paperless-') then
