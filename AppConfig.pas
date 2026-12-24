@@ -78,6 +78,8 @@ const
   PaperlessPreConsumeScriptName = 'master_pre_consume.sh';
   UpdateIniFileName = 'update.ini';
   ApplicationLogFileName = 'PaperlessBackupProgram.log';
+  ManualBackupLogFileName = 'Backup.log';
+  PlannedBackupLogFileName = 'GeplanterBackup.log';
 
   // INI sections and keys.
   // INI-Abschnitte und Schlüssel.

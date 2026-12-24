@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference='Stop'
-# The program recognizes script output by the German texts of script.msg.* in de-DE.json.
+# The program recognizes script output by the German texts of script.msg.* and script.log.* in de-DE.json.
 # Every fixed part of these texts must still exist in the script sources.
-# Das Programm erkennt die Skriptausgabe an den deutschen Texten von script.msg.* in de-DE.json.
+# Das Programm erkennt die Skriptausgabe an den deutschen Texten von script.msg.* und script.log.* in de-DE.json.
 # Jeder feste Teil dieser Texte muss in den Skriptquellen weiterhin vorkommen.
 $root=Split-Path $PSScriptRoot -Parent
 $utf8=New-Object Text.UTF8Encoding($false,$true)
@@ -11,7 +11,7 @@ $source=$source.Replace("''","'")
 $strings=($utf8.GetString([IO.File]::ReadAllBytes((Join-Path $root 'lang\de-DE.json'))).TrimStart([char]0xFEFF) | ConvertFrom-Json).strings
 $count=0;$failures=New-Object 'Collections.Generic.List[string]'
 foreach($p in $strings.PSObject.Properties){
- if(-not $p.Name.StartsWith('script.msg.')){continue}
+ if($p.Name -notmatch '^script\.(msg|log)\.'){continue}
  $count++
  foreach($part in ($p.Value -split '%s')){
   $text=$part.Replace('%%','%').Trim()

@@ -40,7 +40,7 @@ const
 
 function IsValidHost(const Value: string): Boolean;
 function NormalizeServerBackupFolder(const Value: string): string;
-procedure StartServerBackup(out ProcessHandle: THandle; out ResultPath: string;
+procedure StartServerBackup(out ProcessHandle: THandle; out ResultPath: string; out LogPath: string;
   const BackupFolder: string = ''; Action: TServerBackupAction = sbaCheckSpace;
   const LocalDownloadFolder: string = ''; const VersionTags: TArray<string> = nil);
 function ReadServerBackupResult(const ResultPath: string; ExitCode: DWORD;
@@ -745,7 +745,7 @@ begin
   Lines.Add(' }');
 end;
 
-procedure StartServerBackup(out ProcessHandle: THandle; out ResultPath: string;
+procedure StartServerBackup(out ProcessHandle: THandle; out ResultPath: string; out LogPath: string;
   const BackupFolder: string; Action: TServerBackupAction; const LocalDownloadFolder: string;
   const VersionTags: TArray<string>);
 var
@@ -761,6 +761,7 @@ var
 begin
   ProcessHandle := 0;
   ResultPath := '';
+  LogPath := '';
   SettingsPath := IncludeTrailingPathDelimiter(LoadInstallationFolder) + SettingsFileName;
   try
     Ini := TAppSettingsIni.Create(SettingsPath);
@@ -1190,7 +1191,11 @@ begin
       Lines.Add('}');
       // Reserve the timestamp in Server and account for any existing log with that timestamp.
       // Den Zeitstempel in Server reservieren und vorhandene Logs mit demselben Zeitstempel berücksichtigen.
-      ScriptPath := ReserveTimestampedScript(ServerDir, TPath.Combine(ExtractFilePath(SettingsPath), 'Logs'));
+      LogPath := TPath.Combine(ExtractFilePath(SettingsPath), 'Logs');
+      ScriptPath := ReserveTimestampedScript(ServerDir, LogPath);
+      // The script writes its log, if any, under its own name.
+      // Das Skript schreibt sein Protokoll, falls vorhanden, unter seinem eigenen Namen.
+      LogPath := TPath.Combine(LogPath, TPath.GetFileNameWithoutExtension(ScriptPath) + '.log');
       try
         Lines.SaveToFile(ScriptPath, TEncoding.UTF8);
       except

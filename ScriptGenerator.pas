@@ -253,8 +253,8 @@ var
 begin
   Lines := TStringList.Create;
   try
-    if Manual then LogName := 'Backup.log'
-    else LogName := 'GeplanterBackup.log';
+    if Manual then LogName := ManualBackupLogFileName
+    else LogName := PlannedBackupLogFileName;
     Lines.Add(LocalBackupScriptMarker);
     Lines.Add('[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)');
     AddPsHeader(Lines);
@@ -283,8 +283,12 @@ begin
       Lines.Add('$FinalBackupDir = Join-Path $BackupBase (Get-Date -Format ''yyyy-MM-dd_HH-mm-ss'')');
     end;
     Lines.Add('function Write-BackupLog([string]$Message) {');
-    Lines.Add('  try { Add-Content -LiteralPath $BackupLog -Encoding UTF8 -Value ((Get-Date -Format s) + '' '' + $Message) }');
-    Lines.Add('  catch { Write-Warning (''Backup-Protokoll konnte nicht geschrieben werden: '' + $_.Exception.Message) }');
+    // Retry briefly, because the program may be translating the log at this moment.
+    // Kurz erneut versuchen, da das Programm das Protokoll gerade übersetzen kann.
+    Lines.Add('  for ($attempt = 1; $attempt -le 5; $attempt++) {');
+    Lines.Add('    try { Add-Content -LiteralPath $BackupLog -Encoding UTF8 -Value ((Get-Date -Format s) + '' '' + $Message); return }');
+    Lines.Add('    catch { if ($attempt -eq 5) { Write-Warning (''Backup-Protokoll konnte nicht geschrieben werden: '' + $_.Exception.Message) } else { Start-Sleep -Milliseconds 200 } }');
+    Lines.Add('  }');
     Lines.Add('}');
     Lines.Add('function Get-BackupContainer([string]$Service) {');
     Lines.Add('  $ids = @(docker compose -f $ComposeFile ps --all -q $Service)');

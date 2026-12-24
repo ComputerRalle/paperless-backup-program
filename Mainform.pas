@@ -297,6 +297,7 @@ type
     FServerBackupCheckHandle: THandle;
     FServerBackupCheckTimer: TTimer;
     FServerBackupCheckResultPath: string;
+    FServerBackupLogPath: string;
     FStartupCheckHandle: THandle;
     FStartupCheckTimer: TTimer;
     FStartupCheckResultPath: string;
@@ -332,6 +333,7 @@ type
       Action: TServerBackupAction = sbaCheckSpace; const LocalDownloadFolder: string = '';
       const VersionTags: TArray<string> = nil);
     procedure EndServerBackupCheck;
+    procedure TranslateBackupLogs;
     procedure ServerBackupCheckTimerTick(Sender: TObject);
     function ReadNextServerWorkerStatus(const ProgressPath: string): Boolean;
     function ConfirmServerRestore(const BackupFolder: string): Boolean;
@@ -951,6 +953,13 @@ end;
 function TMainformFrm.PowerShellQuote(const Value: string): string;
 begin
   Result := '''' + StringReplace(Value, '''', '''''', [rfReplaceAll]) + '''';
+end;
+// Translate the backup logs. Scheduled backups run without this program, so their log is also handled at startup.
+// Die Backup-Protokolle übersetzen. Geplante Backups laufen ohne dieses Programm, daher auch beim Start.
+procedure TMainformFrm.TranslateBackupLogs;
+begin
+  TranslateScriptLogFile(IncludeTrailingPathDelimiter(AppDataFolder) + ManualBackupLogFileName);
+  TranslateScriptLogFile(IncludeTrailingPathDelimiter(AppDataFolder) + PlannedBackupLogFileName);
 end;
 // Leert die temporäre Statusdatei vor dem Skriptlauf, damit keine Zeile eines vorherigen Laufs angezeigt wird.
 function TMainformFrm.PrepareScriptOutputLog: string;
@@ -2970,8 +2979,8 @@ begin
       FServerBackupCheckTimer.Interval := 250;
       FServerBackupCheckTimer.OnTimer := ServerBackupCheckTimerTick;
     end;
-    StartServerBackup(FServerBackupCheckHandle, FServerBackupCheckResultPath, BackupFolder, Action,
-      LocalDownloadFolder, VersionTags);
+    StartServerBackup(FServerBackupCheckHandle, FServerBackupCheckResultPath, FServerBackupLogPath, BackupFolder,
+      Action, LocalDownloadFolder, VersionTags);
     // Enable cancellation once the listing or transfer process has started.
     // Abbrechen erst nach dem Start des Such- oder Übertragungsprozesses aktivieren.
     CancelServerTransferBtn.Enabled := Action in ServerTransferActions;
@@ -3151,6 +3160,7 @@ begin
       // Erst übersetzen, nachdem die Prüfungen oben den Originaltext des Skripts gelesen haben.
       Caption := TranslateScriptText(Caption);
       MessageText := TranslateScriptText(MessageText);
+      TranslateScriptLogFile(FServerBackupLogPath);
       SelectableBackups := (FServerBackupAction in [sbaListBackups, sbaListRestoreBackups]) and OperationSucceeded and
         (Length(AvailableBackupFolders) > 0);
       if FServerBackupProgressActive then
@@ -3894,6 +3904,7 @@ begin
   ApplyLanguage;
   UpdateInstallationModeHeaders;
   UpdateScheduleHints;
+  if InstallationPathReady then TranslateBackupLogs;
   LanguageHintLbl.Visible := True;
 end;
 
@@ -3976,6 +3987,7 @@ begin
     // Repair missing scripts at startup after the installation path is confirmed.
     // Fehlende Skripte beim Start nach bestätigtem Installationspfad ergänzen.
     EnsurePaperlessScripts(AppDataFolder);
+    TranslateBackupLogs;
   end;
   // Initialize runtime state.
   // Den Laufzeitzustand initialisieren.
@@ -6030,7 +6042,8 @@ begin
         CloseHandle(ProcessInfo.hThread);
         // The result is already fixed by the exit code; now show the log in the selected language.
         // Das Ergebnis steht durch den Exitcode bereits fest; nun das Protokoll in der gewählten Sprache zeigen.
-        if FLocalRestoreActive then TranslateScriptLogFile(FLocalRestoreLogPath);
+        if FLocalRestoreActive then TranslateScriptLogFile(FLocalRestoreLogPath)
+        else if IsBackup then TranslateBackupLogs;
         Sleep(1000);
         if ExitCode = 0 then
         begin
@@ -6106,7 +6119,7 @@ begin
               CenteredShowMessage(TrFmt('restore.failedWithLog', [FLocalRestoreLogPath]))
             else if IsBackup then
               CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode) + sLineBreak + sLineBreak + TrFmt('backup.log',
-                [TPath.Combine(AppDataFolder, 'Backup.log')]))
+                [TPath.Combine(AppDataFolder, ManualBackupLogFileName)]))
             else
               CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode));
           end;
@@ -6636,7 +6649,7 @@ begin
   finally
     SL.Free;
   end;
-  TFile.WriteAllText(IncludeTrailingPathDelimiter(AppDataFolder) + 'BackupPfadeLog.txt', 'Beim Backup verwendete Variablen:' + sLineBreak + 'PaperlessDBName=' + PaperlessDBName + sLineBreak + 'PaperlessCTName=' + PaperlessCTName + sLineBreak + 'PaperlessBrokerName=' + PaperlessBrokerName + sLineBreak + 'PaperlessTikaName=' + PaperlessTikaName + sLineBreak + 'PaperlessGotenbergName=' + PaperlessGotenbergName + sLineBreak + 'Volume_data=' + Volume_data + sLineBreak + 'Volume_db_data=' + Volume_db_data + sLineBreak + 'Volume_export=' + Volume_export + sLineBreak + 'Volume_media=' + Volume_media, TEncoding.UTF8);
+  TFile.WriteAllText(IncludeTrailingPathDelimiter(AppDataFolder) + 'BackupPfadeLog.txt', Tr('backup.variables') + sLineBreak + 'PaperlessDBName=' + PaperlessDBName + sLineBreak + 'PaperlessCTName=' + PaperlessCTName + sLineBreak + 'PaperlessBrokerName=' + PaperlessBrokerName + sLineBreak + 'PaperlessTikaName=' + PaperlessTikaName + sLineBreak + 'PaperlessGotenbergName=' + PaperlessGotenbergName + sLineBreak + 'Volume_data=' + Volume_data + sLineBreak + 'Volume_db_data=' + Volume_db_data + sLineBreak + 'Volume_export=' + Volume_export + sLineBreak + 'Volume_media=' + Volume_media, TEncoding.UTF8);
 end;
 
 // --------------------------------------------------------------
