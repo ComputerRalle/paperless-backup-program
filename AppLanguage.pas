@@ -29,6 +29,9 @@ unit AppLanguage;
 
 interface
 
+uses
+  System.Generics.Collections;
+
 type
   // Code and native name of an installed language file.
   // Code und Eigenname einer vorhandenen Sprachdatei.
@@ -56,6 +59,9 @@ function TrFmt(const Key: string; const Args: array of const): string;
 // Languages whose JSON file is present, sorted by code.
 // Sprachen mit vorhandener JSON-Datei, nach Code sortiert.
 function AvailableLanguages: TArray<TLanguageInfo>;
+// All texts of one language file, independent of the selected language.
+// Alle Texte einer Sprachdatei, unabhängig von der gewählten Sprache.
+function ReadLanguageTexts(const Code: string): TArray<TPair<string, string>>;
 function DetectWindowsLanguageCode: string;
 function LanguageFolder: string;
 function LanguageSettingsFile: string;
@@ -64,7 +70,7 @@ implementation
 
 uses
   System.SysUtils, System.Classes, System.IOUtils, System.JSON, System.IniFiles,
-  System.Generics.Collections, System.Generics.Defaults, Winapi.Windows, AppConfig;
+  System.Generics.Defaults, Winapi.Windows, AppConfig;
 
 const
   IniSectionLanguage = 'Sprache';
@@ -154,6 +160,20 @@ begin
     Result := True;
   finally
     Root.Free;
+  end;
+end;
+
+function ReadLanguageTexts(const Code: string): TArray<TPair<string, string>>;
+var
+  Texts: TDictionary<string, string>;
+begin
+  Result := nil;
+  Texts := TDictionary<string, string>.Create;
+  try
+    if LoadLanguageFile(Code, Texts) then
+      Result := Texts.ToArray;
+  finally
+    Texts.Free;
   end;
 end;
 

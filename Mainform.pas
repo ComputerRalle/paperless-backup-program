@@ -424,7 +424,7 @@ var
 
 implementation
 
-uses ExternalStartupCheck, AppLanguage;
+uses ExternalStartupCheck, AppLanguage, ScriptMessages;
 {$R *.dfm}
 // Eine erzeugte Skriptdatei im Windows-Dateisystem als versteckt markieren.
 procedure MarkGeneratedScriptHidden(const ScriptPath: string);
@@ -1099,7 +1099,7 @@ begin
   else if Text.Contains('Starting') or Text.Contains('Started') or Text.Contains('Running') then
     Result := TrFmt('status.containersStarting', [Text])
   else
-    Result := Text;
+    Result := TranslateScriptText(Text);
   Result := ShortenScriptStatusText(Result);
 end;
 // Estimate install progress from Docker Compose status lines.
@@ -1287,11 +1287,11 @@ begin
      ((RestoreEstimateText.Trim <> '') or IsRestoreApplyingSettings) then
   begin
     ProgressBar1.Position := ApproximateRestoreProgressPercent;
-    BackupWiederherProgNeuStartLbl.Caption := StatusText.Trim;
+    BackupWiederherProgNeuStartLbl.Caption := TranslateScriptText(StatusText.Trim);
   end
   else
   begin
-    BackupWiederherProgNeuStartLbl.Caption := StatusText.Trim;
+    BackupWiederherProgNeuStartLbl.Caption := TranslateScriptText(StatusText.Trim);
     if ProgressBar1.Position >= ProgressBar1.Max then
       ProgressBar1.Position := ProgressBar1.Min
     else
@@ -3119,6 +3119,10 @@ begin
         else if not Caption.StartsWith('Paperless') then
           Caption := Tr('server.install.failed');
       end;
+      // Translate only after the checks above have read the original script text.
+      // Erst übersetzen, nachdem die Prüfungen oben den Originaltext des Skripts gelesen haben.
+      Caption := TranslateScriptText(Caption);
+      MessageText := TranslateScriptText(MessageText);
       SelectableBackups := (FServerBackupAction in [sbaListBackups, sbaListRestoreBackups]) and OperationSucceeded and
         (Length(AvailableBackupFolders) > 0);
       if FServerBackupProgressActive then

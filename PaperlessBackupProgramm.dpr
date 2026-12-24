@@ -17,6 +17,7 @@ uses
   ExternPaperless in 'ExternPaperless.pas',
   Mainform in 'Mainform.pas' {MainformFrm},
   ScriptGenerator in 'ScriptGenerator.pas',
+  ScriptMessages in 'ScriptMessages.pas',
   SetupForm in 'SetupForm.pas' {SetupFrm};
 
 {$R *.res}

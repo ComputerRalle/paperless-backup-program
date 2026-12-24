@@ -164,6 +164,7 @@
             <FormType>dfm</FormType>
         </DCCReference>
         <DCCReference Include="ScriptGenerator.pas"/>
+        <DCCReference Include="ScriptMessages.pas"/>
         <DCCReference Include="SetupForm.pas">
             <Form>SetupFrm</Form>
             <FormType>dfm</FormType>
