@@ -860,6 +860,16 @@
     "script.msg.prefix.error": "오류: %s",
     "script.msg.prefix.warning": "경고: %s",
     "script.msg.postgresNotStarted": "PostgreSQL을 시작할 수 없습니다.",
-    "script.msg.postgres18Check": "PostgreSQL 18 확인"
+    "script.msg.postgres18Check": "PostgreSQL 18 확인",
+    "server.test.sshConnected": "SSH: 연결됨",
+    "server.test.dockerAvailable": "Docker Compose: 사용 가능",
+    "server.test.dockerUnavailable": "Docker Compose: 사용할 수 없거나 권한 없음",
+    "server.test.composeReadable": "Compose 파일: 있으며 읽을 수 있음",
+    "server.test.composeUnreadable": "Compose 파일: 없거나 읽을 수 없음",
+    "server.test.knownKeyOnly": "이미 확인한 서버 키일 때만 자동으로 진행됩니다. 처음 보는 키라면 먼저 저장된 로그인 정보 없이 테스트하세요.",
+    "server.test.compareFingerprint": "서버 지문을 확인하기 전에 다른 경로로 받은 값과 비교하세요.",
+    "server.test.failed": "SSH 테스트 실패. 종료 코드:",
+    "server.test.notStarted": "SSH 테스트를 시작할 수 없습니다:",
+    "server.test.pressEnter": "닫으려면 Enter 키를 누르세요"
   }
 }

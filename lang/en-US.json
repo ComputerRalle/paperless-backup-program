@@ -860,6 +860,16 @@
     "script.msg.prefix.error": "ERROR: %s",
     "script.msg.prefix.warning": "WARNING: %s",
     "script.msg.postgresNotStarted": "PostgreSQL could not be started.",
-    "script.msg.postgres18Check": "Checking PostgreSQL 18"
+    "script.msg.postgres18Check": "Checking PostgreSQL 18",
+    "server.test.sshConnected": "SSH: connected",
+    "server.test.dockerAvailable": "Docker Compose: available",
+    "server.test.dockerUnavailable": "Docker Compose: not available or no permission",
+    "server.test.composeReadable": "Compose file: present and readable",
+    "server.test.composeUnreadable": "Compose file: missing or not readable",
+    "server.test.knownKeyOnly": "Works automatically only if the server key has already been confirmed. If the key is unknown, test without saved credentials first.",
+    "server.test.compareFingerprint": "Compare the server fingerprint independently before confirming it.",
+    "server.test.failed": "SSH test failed. Exit code:",
+    "server.test.notStarted": "The SSH test could not be started:",
+    "server.test.pressEnter": "Press Enter to close"
   }
 }

@@ -860,6 +860,16 @@
     "script.msg.prefix.error": "FEHLER: %s",
     "script.msg.prefix.warning": "WARNUNG: %s",
     "script.msg.postgresNotStarted": "PostgreSQL konnte nicht gestartet werden.",
-    "script.msg.postgres18Check": "PostgreSQL 18 prüfen"
+    "script.msg.postgres18Check": "PostgreSQL 18 prüfen",
+    "server.test.sshConnected": "SSH: verbunden",
+    "server.test.dockerAvailable": "Docker Compose: verfügbar",
+    "server.test.dockerUnavailable": "Docker Compose: nicht verfügbar oder keine Berechtigung",
+    "server.test.composeReadable": "Compose-Datei: vorhanden und lesbar",
+    "server.test.composeUnreadable": "Compose-Datei: fehlt oder ist nicht lesbar",
+    "server.test.knownKeyOnly": "Automatisch nur bei bereits bestätigtem Server-Schlüssel. Bei unbekanntem Schlüssel zuerst ohne gespeicherte Zugangsdaten testen.",
+    "server.test.compareFingerprint": "Den Server-Fingerabdruck vor der Bestätigung unabhängig vergleichen.",
+    "server.test.failed": "SSH-Test fehlgeschlagen. Exitcode:",
+    "server.test.notStarted": "SSH-Test konnte nicht gestartet werden:",
+    "server.test.pressEnter": "Zum Schließen Eingabetaste drücken"
   }
 }

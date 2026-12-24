@@ -29,7 +29,7 @@ interface
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes, System.Math,
   Vcl.Graphics, Vcl.Imaging.pngimage, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, ShellAPI, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Buttons,
-  System.IOUtils, Vcl.FileCtrl, Vcl.Samples.Spin, System.IniFiles, DateUtils, SetupForm, System.Generics.Collections, System.Generics.Defaults, Vcl.Menus,
+  System.IOUtils, System.Character, Vcl.FileCtrl, Vcl.Samples.Spin, System.IniFiles, DateUtils, SetupForm, System.Generics.Collections, System.Generics.Defaults, Vcl.Menus,
   System.Net.URLClient, System.Net.HttpClient, System.Net.HttpClientComponent, ScriptGenerator, AppConfig, AppLogger, AppDialogs, Crypto, ExternPaperless, BackupRestoreServer;
 
 type
@@ -2530,6 +2530,32 @@ var
   Lines: TStringList;
   LaunchResult: HINST;
   Ini: TAppSettingsIni;
+
+  // The text becomes part of a remote shell command: keep only letters, digits and harmless punctuation.
+  // Der Text wird Teil eines Shellbefehls auf dem Server: nur Buchstaben, Ziffern und unkritische Satzzeichen behalten.
+  function RemoteEchoText(const Key: string): string;
+  var
+    Letter: Char;
+  begin
+    Result := '';
+    for Letter in Tr(Key) do
+      if Letter.IsLetterOrDigit or CharInSet(Letter, [' ', ':', '.', ',', '-']) then
+        Result := Result + Letter;
+  end;
+
+  // PowerShell also accepts typographic quotes as string delimiters, so replace them before quoting.
+  // PowerShell akzeptiert auch typografische Anführungszeichen als Begrenzer; daher vor dem Quotieren ersetzen.
+  function ConsoleText(const Key: string; const Suffix: string = ''): string;
+  var
+    I: Integer;
+  begin
+    Result := Tr(Key) + Suffix;
+    for I := 1 to Length(Result) do
+      if (Ord(Result[I]) >= $2018) and (Ord(Result[I]) <= $201B) then
+        Result[I] := #39;
+    Result := PowerShellQuote(Result);
+  end;
+
 begin
   ProgramUpdateLbl.Hide;
   Host := Trim(ExternalHostEdit.Text);
@@ -2622,12 +2648,12 @@ begin
   // Den Serverpfad als wörtliches POSIX-Shellargument quotieren.
   RemotePath := #39 + StringReplace(ComposeFile, #39, #39 + '"' + #39 + '"' + #39,
     [rfReplaceAll]) + #39;
-  RemoteCommand := 'echo "SSH: verbunden"; ' +
-    'if docker compose version >/dev/null 2>&1; then echo "Docker Compose: verfügbar"; ' +
-    'else echo "Docker Compose: nicht verfügbar oder keine Berechtigung"; fi; ' +
+  RemoteCommand := 'echo "' + RemoteEchoText('server.test.sshConnected') + '"; ' +
+    'if docker compose version >/dev/null 2>&1; then echo "' + RemoteEchoText('server.test.dockerAvailable') + '"; ' +
+    'else echo "' + RemoteEchoText('server.test.dockerUnavailable') + '"; fi; ' +
     'if [ -f ' + RemotePath + ' ] && [ -r ' + RemotePath + ' ]; then ' +
-    'echo "Compose-Datei: vorhanden und lesbar"; else ' +
-    'echo "Compose-Datei: fehlt oder ist nicht lesbar"; fi';
+    'echo "' + RemoteEchoText('server.test.composeReadable') + '"; else ' +
+    'echo "' + RemoteEchoText('server.test.composeUnreadable') + '"; fi';
   if UseSavedSshCredentialCB.Checked then
     ArgumentList := PowerShellQuote('-o') + ', ' + PowerShellQuote('StrictHostKeyChecking=yes')
   else
@@ -2665,20 +2691,20 @@ begin
         Lines.Add('$env:SSH_ASKPASS = ' + PowerShellQuote(Application.ExeName));
         Lines.Add('$env:SSH_ASKPASS_REQUIRE = ''force''');
         Lines.Add('$env:DISPLAY = ''paperless:0''');
-        Lines.Add('Write-Host ''Automatisch nur bei bereits bestätigtem Server-Schlüssel. Bei unbekanntem Schlüssel zuerst ohne gespeicherte Zugangsdaten testen.''');
+        Lines.Add('Write-Host ' + ConsoleText('server.test.knownKeyOnly'));
       end;
       Lines.Add('$testResult = ''failure''');
       Lines.Add('try {');
-      Lines.Add('  Write-Host ''Den Server-Fingerabdruck vor der Bestätigung unabhängig vergleichen.''');
+      Lines.Add('  Write-Host ' + ConsoleText('server.test.compareFingerprint'));
       Lines.Add('  $sshExe = Get-Command ssh.exe -ErrorAction Stop');
       Lines.Add('  & $sshExe.Source @sshArgs');
       Lines.Add('  if ($LASTEXITCODE -eq 0) { $testResult = ''success'' }');
-      Lines.Add('  else { Write-Host (''SSH-Test fehlgeschlagen. Exitcode: '' + $LASTEXITCODE) }');
-      Lines.Add('} catch { Write-Host (''SSH-Test konnte nicht gestartet werden: '' + $_.Exception.Message) }');
+      Lines.Add('  else { Write-Host (' + ConsoleText('server.test.failed', ' ') + ' + $LASTEXITCODE) }');
+      Lines.Add('} catch { Write-Host (' + ConsoleText('server.test.notStarted', ' ') + ' + $_.Exception.Message) }');
       Lines.Add('finally {');
       Lines.Add('  [System.IO.File]::WriteAllText(' + PowerShellQuote(ResultPath) + ', $testResult)');
       Lines.Add('  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue');
-      Lines.Add('  Read-Host ''Zum Schließen Eingabetaste drücken'' | Out-Null');
+      Lines.Add('  Read-Host ' + ConsoleText('server.test.pressEnter') + ' | Out-Null');
       Lines.Add('}');
       Lines.SaveToFile(ScriptPath, TEncoding.UTF8);
     finally
