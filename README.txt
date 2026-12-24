@@ -1,14 +1,16 @@
 ﻿# Paperless Backup Programm
 
-## Mehrsprachigkeit vorbereitet / Multilingual groundwork – 18.12.2026
+## Mehrsprachige Oberfläche / Multilingual interface – 24.12.2026
 
 Neue Unit `AppLanguage.pas` lädt UTF-8-JSON-Sprachdateien aus dem Ordner `lang` neben der Programmdatei. Bildschirmtexte werden über `Tr('schlüssel')` gelesen. Fehlt ein Schlüssel, gilt `en-US`, danach der Schlüssel selbst. Zunächst gibt es `de-DE`, `en-US` und `ko-KR`; Japanisch folgt später als eigene Datei `ja-JP.json`.
 
-Beim ersten Start folgt das Programm der Windows-Anzeigesprache (Deutsch, Koreanisch, sonst Englisch). Eine gewählte Sprache wird pro Benutzer in `%LOCALAPPDATA%\Paperless Backup Programm PG18\Sprache.ini` gespeichert. Die Auswahl in den Einstellungen folgt in einem weiteren Schritt. Bisher übersetzt: die Registerbeschriftungen des Hauptfensters.
+Vor der ersten Einrichtung fragt das Programm nach der Sprache; vorgewählt ist die Windows-Anzeigesprache (Deutsch, Koreanisch, sonst Englisch). Später lässt sich die Sprache in den Einstellungen ändern. Die Wahl wird pro Benutzer in `%LOCALAPPDATA%\Paperless Backup Programm PG18\Sprache.ini` gespeichert. Übersetzt sind Fenster, Dialoge und Meldungen.
+
+Die erzeugten Skripte und ihre Protokolle bleiben deutsch. Das Programm übersetzt ihre Ausgabe erst bei der Anzeige (`ScriptMessages.pas`). Wer eine Skriptmeldung ändert, muss den deutschen Text des Schlüssels `script.msg.*` in `de-DE.json` angleichen; `Tests/ScriptMessages.Tests.ps1` prüft das.
 
 `en-US.json` ist die Referenz und muss jeden Schlüssel enthalten. `Tests/LanguageFiles.Tests.ps1` prüft JSON, Codes, fehlende Schlüssel und Platzhalter. Ein Nach-Build-Ereignis kopiert `lang\*.json` in den Ausgabeordner; für Auslieferungen muss der Ordner `lang` neben der EXE liegen. Win64-IDE-Build steht aus.
 
-English: New unit `AppLanguage.pas` loads UTF-8 JSON language files from `lang` next to the executable; texts are read with `Tr('key')` and fall back to `en-US`. German, English and Korean first, Japanese later. First start follows the Windows display language; the choice is stored per user. So far only the main tab captions are translated. Win64 IDE build pending.
+English: New unit `AppLanguage.pas` loads UTF-8 JSON language files from `lang` next to the executable; texts are read with `Tr('key')` and fall back to `en-US`. German, English and Korean first, Japanese later. Before the first setup the program asks for the language, with the Windows display language preselected; it can be changed later in the settings and is stored per user. Windows, dialogs and messages are translated. Generated scripts and their logs stay German; their output is translated only when shown (`ScriptMessages.pas`, checked by `Tests/ScriptMessages.Tests.ps1`). Win64 IDE build pending.
 
 ## Fester Statusbalken und aktualisierte Anleitung – 23.11.2026
 
