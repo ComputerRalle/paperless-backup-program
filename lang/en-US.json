@@ -20,6 +20,27 @@
     "about.localization": "Multilingual support",
     "about.localizationCompany": "Jeongeon AI Tech",
     "about.license": "License: GNU General Public License v3 or later",
-    "about.close": "Close"
+    "about.close": "Close",
+    "common.continue": "Continue",
+    "common.cancel": "Cancel",
+    "dialog.password": "Password:",
+    "dialog.passwordRepeat": "Repeat password:",
+    "dialog.passwordEmpty": "Please enter a password.",
+    "dialog.passwordMismatch": "The passwords do not match.",
+    "dialog.installMode.prompt": "Where would you like to set up Paperless?\r\n\r\nLocal: Install Paperless on this PC with Docker Desktop.\r\nServer: Install Paperless on a server.",
+    "dialog.installMode.local": "Local",
+    "dialog.installMode.server": "Server",
+    "dialog.installMode.title": "Set up Paperless",
+    "dialog.fingerprint.title": "Confirm SSH fingerprint",
+    "dialog.fingerprint.prompt": "Server %s\r\n\r\nCompare the SSH fingerprints shown with those on your server. Confirm only if they match.\r\nThe program saves new keys only after a successful SSH login.",
+    "dialog.fingerprint.confirm": "Confirm and save",
+    "dialog.fingerprint.once": "Confirm this time only",
+    "common.yes": "&Yes",
+    "common.no": "&No",
+    "common.ok": "OK",
+    "dialog.title.information": "Information",
+    "dialog.title.confirmation": "Confirm",
+    "dialog.title.warning": "Warning",
+    "dialog.title.error": "Error"
   }
 }

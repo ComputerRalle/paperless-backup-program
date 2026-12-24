@@ -20,6 +20,27 @@
     "about.localization": "다국어 지원",
     "about.localizationCompany": "정언AI테크",
     "about.license": "라이선스: GNU General Public License v3 이상",
-    "about.close": "닫기"
+    "about.close": "닫기",
+    "common.continue": "계속",
+    "common.cancel": "취소",
+    "dialog.password": "비밀번호:",
+    "dialog.passwordRepeat": "비밀번호 확인:",
+    "dialog.passwordEmpty": "비밀번호를 입력하세요.",
+    "dialog.passwordMismatch": "비밀번호가 서로 다릅니다.",
+    "dialog.installMode.prompt": "Paperless를 어디에 설치하시겠습니까?\r\n\r\n로컬: 이 PC에 Docker Desktop으로 Paperless를 설치합니다.\r\n서버: 서버에 Paperless를 설치합니다.",
+    "dialog.installMode.local": "로컬",
+    "dialog.installMode.server": "서버",
+    "dialog.installMode.title": "Paperless 설치",
+    "dialog.fingerprint.title": "SSH 지문 확인",
+    "dialog.fingerprint.prompt": "서버 %s\r\n\r\n표시된 SSH 지문을 서버의 지문과 비교하세요. 서로 일치할 때만 확인하세요.\r\n새 키는 SSH 로그인에 성공한 뒤에만 저장됩니다.",
+    "dialog.fingerprint.confirm": "확인하고 저장",
+    "dialog.fingerprint.once": "이번만 확인",
+    "common.yes": "예(&Y)",
+    "common.no": "아니요(&N)",
+    "common.ok": "확인",
+    "dialog.title.information": "정보",
+    "dialog.title.confirmation": "확인",
+    "dialog.title.warning": "경고",
+    "dialog.title.error": "오류"
   }
 }

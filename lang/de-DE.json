@@ -20,6 +20,27 @@
     "about.localization": "Mehrsprachigkeit",
     "about.localizationCompany": "Jeongeon AI Tech",
     "about.license": "Lizenz: GNU General Public License v3 oder später",
-    "about.close": "Schließen"
+    "about.close": "Schließen",
+    "common.continue": "Weiter",
+    "common.cancel": "Abbrechen",
+    "dialog.password": "Passwort:",
+    "dialog.passwordRepeat": "Passwort wiederholen:",
+    "dialog.passwordEmpty": "Bitte geben Sie ein Passwort ein.",
+    "dialog.passwordMismatch": "Die Passwörter stimmen nicht überein.",
+    "dialog.installMode.prompt": "Wo möchten Sie Paperless einrichten?\r\n\r\nLokal: Paperless auf diesem PC mit Docker Desktop installieren.\r\nServer: Paperless auf einem Server installieren.",
+    "dialog.installMode.local": "Lokal",
+    "dialog.installMode.server": "Server",
+    "dialog.installMode.title": "Paperless einrichten",
+    "dialog.fingerprint.title": "SSH-Fingerabdruck bestätigen",
+    "dialog.fingerprint.prompt": "Server %s\r\n\r\nVergleichen Sie die angezeigten SSH-Fingerabdrücke mit denen auf Ihrem Server. Bestätigen Sie nur, wenn sie übereinstimmen.\r\nDas Programm speichert neue Schlüssel erst nach erfolgreicher SSH-Anmeldung.",
+    "dialog.fingerprint.confirm": "Bestätigen und speichern",
+    "dialog.fingerprint.once": "Nur diesmal bestätigen",
+    "common.yes": "&Ja",
+    "common.no": "&Nein",
+    "common.ok": "OK",
+    "dialog.title.information": "Information",
+    "dialog.title.confirmation": "Bestätigen",
+    "dialog.title.warning": "Warnung",
+    "dialog.title.error": "Fehler"
   }
 }
