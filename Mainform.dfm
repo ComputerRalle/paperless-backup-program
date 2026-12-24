@@ -138918,6 +138918,23 @@ object MainformFrm: TMainformFrm
           Height = 18
           Caption = 'Einstellungen'
         end
+        object LanguageLbl: TLabel
+          Left = 477
+          Top = 99
+          Width = 59
+          Height = 18
+          Caption = 'Sprache'
+        end
+        object LanguageHintLbl: TLabel
+          Left = 33
+          Top = 124
+          Width = 491
+          Height = 18
+          Caption = 
+            'Einige Texte '#228'ndern sich erst nach einem Neustart des Prog' +
+            'ramms.'
+          Visible = False
+        end
         object Label19: TLabel
           Left = 33
           Top = 153
@@ -139077,6 +139094,15 @@ object MainformFrm: TMainformFrm
           Height = 18
           Caption = 'SSH-Key-Passphrase'
           Enabled = False
+        end
+        object LanguageCombo: TComboBox
+          Left = 565
+          Top = 96
+          Width = 250
+          Height = 26
+          Style = csDropDownList
+          TabOrder = 32
+          OnChange = LanguageComboChange
         end
         object InstallationModeRadioGroup: TRadioGroup
           Left = 33

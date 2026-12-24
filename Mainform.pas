@@ -183,6 +183,9 @@ type
     Label31: TLabel;
     NewsletterLbl: TLabel;
     AboutLbl: TLabel;
+    LanguageLbl: TLabel;
+    LanguageCombo: TComboBox;
+    LanguageHintLbl: TLabel;
     redis_version_edit: TEdit;
     postgres_version_edit: TEdit;
     Label38: TLabel;
@@ -261,6 +264,7 @@ type
     procedure Web2LblClick(Sender: TObject);
     procedure NewsletterLblClick(Sender: TObject);
     procedure AboutLblClick(Sender: TObject);
+    procedure LanguageComboChange(Sender: TObject);
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
     procedure StaticText1Click(Sender: TObject);
     procedure CheckBox1Click(Sender: TObject);
@@ -303,6 +307,9 @@ type
     FStartupInstallHost: string;
     FStartupCheckInvalidated: Boolean;
     FExternalConnectionState: TExternalConnectionState;
+    // Language codes in the order of LanguageCombo.Items.
+    // Sprachcodes in der Reihenfolge von LanguageCombo.Items.
+    FLanguageCodes: TArray<string>;
     FExternalTestTimer: TTimer;
     FExternalTestResultPath: string;
     FExternalTestInvalidated: Boolean;
@@ -344,6 +351,7 @@ type
     procedure UpdateInstallationModeHeaders;
     procedure ApplyLanguage;
     procedure UpdateScheduleHints;
+    procedure FillLanguageList;
     procedure CaptureVersionSnapshot;
     function VersionsChanged: Boolean;
     procedure LoadVersionsForMode(ExternalMode: Boolean; DefaultsOnly: Boolean = False);
@@ -897,7 +905,8 @@ begin
       (ChildControl is TCheckBox) or
       (ChildControl is TEdit) or
       (ChildControl is TSpinEdit) or
-      (ChildControl is TRadioGroup);
+      (ChildControl is TRadioGroup) or
+      (ChildControl = LanguageCombo);
     if ShouldDisable and (ChildControl <> BuyMeACoffeBtn) then
     begin
       if not ScriptBusyControlStates.ContainsKey(ChildControl) then
@@ -1535,17 +1544,7 @@ begin
     // Explain the backup destination before unlocking or copying custom files.
     // Sicherungsziel vor dem Entsperren oder Kopieren eigener Dateien erläutern.
     if CenteredMessageDlg(
-      'Beim Aufheben des Compose-Schutzes werden vorhandene Compose-Dateien, ' +
-      'Skriptdateien im Installationsordner und der Ordner scripts gesichert.' +
-      sLineBreak + sLineBreak +
-      'Das Backup wird in einem eigenen Unterordner dieses Ordners abgelegt:' + sLineBreak +
-      IncludeTrailingPathDelimiter(AppDataFolder) + 'Eigene Bearbeitungen Backup' +
-      sLineBreak + sLineBreak +
-      'Ältere Sicherungen bleiben erhalten.' +
-      sLineBreak + sLineBreak +
-      'Nach erfolgreicher Sicherung und „Einstellungen Speichern“ kann das Programm die ' +
-      'Compose-Datei wieder überschreiben.' + sLineBreak + sLineBreak +
-      'Möchten Sie die Dateien sichern und den Compose-Schutz aufheben?',
+      TrFmt('settings.unprotect.confirm', [IncludeTrailingPathDelimiter(AppDataFolder)]),
       mtWarning, [mbYes, mbNo], 0) <> mrYes then
     begin
       FLoadingCustomFileProtection := True;
@@ -1573,31 +1572,20 @@ begin
           FLoadingCustomFileProtection := False;
         end;
         UpdateComposeProtectionControls;
-        CenteredMessageDlg('Die eigenen Bearbeitungen konnten nicht vollständig gesichert werden.' +
-          sLineBreak + 'Die Sperre bleibt aktiviert.' + sLineBreak + sLineBreak + E.Message,
+        CenteredMessageDlg(TrFmt('settings.unprotect.failed', [E.Message]),
           mtError, [mbOK], 0);
         Exit;
       end;
     end;
     // Copying itself does not persist the unlocked state or start Docker.
     // Das Kopieren speichert die Freigabe noch nicht und startet Docker nicht.
-    CenteredMessageDlg('Die vorhandenen Dateien wurden gesichert unter:' + sLineBreak +
-      BackupFolder + sLineBreak + sLineBreak +
-      'Mit „Einstellungen Speichern“ übernehmen Sie die aufgehobene Sperre.',
+    CenteredMessageDlg(TrFmt('settings.unprotect.done', [BackupFolder]),
       mtInformation, [mbOK], 0);
     UpdateComposeProtectionControls;
     Exit;
   end;
   if CenteredMessageDlg(
-    'Eine vorhandene Compose-Datei wird vom Programm nicht mehr überschrieben. ' +
-    'Änderungen an Einstellungen und Imageversionen müssen Sie dort selbst eintragen.' +
-    sLineBreak + sLineBreak +
-    'Vom Programm erzeugte Skripte werden weiterhin aktualisiert. Vorhandene eigene ' +
-    'Dateien im Ordner scripts bleiben wie bisher erhalten.' + sLineBreak + sLineBreak +
-    'Beim Entfernen der Sperre werden Compose-Dateien, Skripte im Installationsordner ' +
-    'und der Ordner scripts zunächst gesichert. Die Auswahl wird mit ' +
-    '„Einstellungen Speichern“ übernommen.' + sLineBreak + sLineBreak +
-    'Möchten Sie die Compose-Datei für eigene Bearbeitung sperren?',
+    Tr('settings.protect.confirm'),
     mtWarning, [mbYes, mbNo], 0) <> mrYes then
   begin
     // Declining activation is not an unlock and must not create a backup.
@@ -1680,7 +1668,7 @@ begin
     FLocalStartupPending := True;
   end
   else if not SameText(Mode, 'Lokal') then
-    raise Exception.Create('Unbekannte Betriebsart in der Einstellungen.ini.');
+    raise Exception.Create(Tr('settings.mode.unknown'));
 end;
 
 // Keep installation history separate from the selected operating mode.
@@ -1721,10 +1709,7 @@ var
   I: Integer;
 begin
   Result := False;
-  if CenteredMessageDlg('Es wurde keine vollständige lokale Paperless-Installation gefunden.' +
-    sLineBreak + sLineBreak + 'Möchten Sie Paperless jetzt zusätzlich auf diesem Computer installieren?' +
-    sLineBreak + 'Dafür muss Docker Desktop installiert und gestartet sein.' +
-    sLineBreak + 'Ihre Servereinstellungen bleiben erhalten.', mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
+  if CenteredMessageDlg(Tr('settings.mode.installLocal'), mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
   Values[0] := paperless_version_edit.Text;
   Values[1] := redis_version_edit.Text;
   Values[2] := postgres_version_edit.Text;
@@ -1829,7 +1814,7 @@ var
   LocalCompose, Installed: string;
 begin
   if not InstallationPathReady or not System.SysUtils.DirectoryExists(AppDataFolder) then
-    raise Exception.Create('Der lokale Installationsordner ist nicht verfügbar.');
+    raise Exception.Create(Tr('settings.mode.localFolderMissing'));
   Ini := TAppSettingsIni.Create(IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName);
   try
     Installed := Ini.ReadString('Einrichtung', 'Lokale Installation abgeschlossen',
@@ -1842,18 +1827,18 @@ begin
      FileExists(IncludeTrailingPathDelimiter(AppDataFolder) + ComposePathFileName) or
      FileExists(IncludeTrailingPathDelimiter(AppDataFolder) + BackupTargetFileName) or
      FileExists(IncludeTrailingPathDelimiter(AppDataFolder) + InstallationCompletedFileName) then
-    raise Exception.Create('Die lokale Installation benötigt eine gesonderte Startvorbereitung. Der Wechsel wurde abgebrochen.');
+    raise Exception.Create(Tr('settings.mode.localNeedsPreparation'));
   if (LocalCompose = '') or not FileExists(LocalCompose) then
-    raise Exception.Create('Die lokale Compose-Datei wurde nicht gefunden.');
+    raise Exception.Create(Tr('settings.mode.localComposeMissing'));
   InitLogger(AppDataFolder);
   EnsurePaperlessScripts(AppDataFolder);
   if not System.SysUtils.DirectoryExists(PaperlessInput) and
      not System.SysUtils.ForceDirectories(PaperlessInput) then
-    raise Exception.Create('Der lokale Eingabeordner konnte nicht angelegt werden.');
+    raise Exception.Create(Tr('settings.mode.inputFolderFailed'));
   DefaultFolder := IncludeTrailingPathDelimiter(GetEnvironmentVariable('USERPROFILE')) + 'Desktop\' + PaperlessBackupFolderName;
   if not System.SysUtils.DirectoryExists(DefaultFolder) and
      not System.SysUtils.ForceDirectories(DefaultFolder) then
-    raise Exception.Create('Der lokale Backupordner konnte nicht angelegt werden.');
+    raise Exception.Create(Tr('settings.mode.backupFolderFailed'));
   SaveEmptyEnvFile;
   ComposePath := LocalCompose;
   NewComposePath := LocalCompose;
@@ -1986,7 +1971,7 @@ begin
     finally
       FChangingInstallationMode := False;
     end;
-    CenteredShowMessage('Bitte warten Sie, bis der laufende Vorgang abgeschlossen ist.');
+    CenteredShowMessage(Tr('common.operationRunning'));
     Exit;
   end;
   OldValues[0] := paperless_version_edit.Text;
@@ -2000,7 +1985,7 @@ begin
   try
     if VersionsChanged then
     begin
-      Choice := CenteredMessageDlg('Die Imageversionen wurden geändert. Vor dem Wechsel speichern?',
+      Choice := CenteredMessageDlg(Tr('settings.versionsChanged'),
         mtConfirmation, [mbYes, mbNo, mbCancel], 0);
       if (Choice <> mrYes) and (Choice <> mrNo) then
       begin
@@ -2105,7 +2090,7 @@ begin
       finally
         FChangingInstallationMode := False;
       end;
-      CenteredShowMessage('Die Imageversionen konnten nicht gewechselt oder gespeichert werden: ' + E.Message);
+      CenteredShowMessage(TrFmt('settings.versionsFailed', [E.Message]));
     end;
   end;
 end;
@@ -2194,7 +2179,7 @@ begin
     FExternalConnectionState := ecsNoData;
     UpdateInstallationModeHeaders;
     if ConfirmFingerprint then
-      CenteredShowMessage('Bitte zuerst die vollständigen SSH-Zugangsdaten speichern.');
+      CenteredShowMessage(Tr('connection.credentialsMissing'));
     Exit;
   end;
   if not TryStrToInt(PortText, PortNumber) or
@@ -2202,7 +2187,7 @@ begin
   begin
     FExternalConnectionState := ecsDisconnected;
     UpdateInstallationModeHeaders;
-    CenteredShowMessage('Paperless extern: Der gespeicherte SSH-Port ist ungültig.');
+    CenteredShowMessage(Tr('connection.savedPortInvalid'));
     Exit;
   end;
   for Ch in Host do
@@ -2210,14 +2195,14 @@ begin
     begin
       FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
-      CenteredShowMessage('Paperless extern: Der gespeicherte Host ist ungültig.');
+      CenteredShowMessage(Tr('connection.savedHostInvalid'));
       Exit;
     end;
   if Host[1] = '-' then
   begin
     FExternalConnectionState := ecsDisconnected;
     UpdateInstallationModeHeaders;
-    CenteredShowMessage('Paperless extern: Der gespeicherte Host ist ungültig.');
+    CenteredShowMessage(Tr('connection.savedHostInvalid'));
     Exit;
   end;
   for Ch in UserName do
@@ -2225,14 +2210,14 @@ begin
     begin
       FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
-      CenteredShowMessage('Paperless extern: Der gespeicherte Benutzername ist ungültig.');
+      CenteredShowMessage(Tr('connection.savedUserInvalid'));
       Exit;
     end;
   if UseKey and not FileExists(KeyFile) then
   begin
     FExternalConnectionState := ecsDisconnected;
     UpdateInstallationModeHeaders;
-    CenteredShowMessage('Paperless extern: Die SSH-Key-Datei wurde nicht gefunden.');
+    CenteredShowMessage(Tr('connection.keyFileMissing'));
     Exit;
   end;
   try
@@ -2247,9 +2232,9 @@ begin
     FExternalConnectionState := ecsChecking;
     UpdateInstallationModeHeaders;
     if ConfirmFingerprint then
-      ExternalConnectionStatusLbl.Caption := 'SSH-Fingerabdruck wird abgefragt ...'
+      ExternalConnectionStatusLbl.Caption := Tr('connection.fingerprintQuery')
     else
-      ExternalConnectionStatusLbl.Caption := 'Verbindung wird getestet ...';
+      ExternalConnectionStatusLbl.Caption := Tr('connection.testing');
     TestExternalConnectionBtn.Enabled := False;
     StartExternalStartupCheck(Host, UserName, PortNumber, KeyFile, SettingsPath,
       Application.ExeName, ComposeFile, UseKey, ConfirmFingerprint,
@@ -2271,8 +2256,8 @@ begin
       FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
       TestExternalConnectionBtn.Enabled := True;
-      ExternalConnectionStatusLbl.Caption := 'Verbindung fehlgeschlagen';
-      CenteredShowMessage('Paperless extern: Der Verbindungstest konnte nicht gestartet werden. ' + E.Message);
+      ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
+      CenteredShowMessage(TrFmt('connection.testStartFailed', [E.Message]));
     end;
   end;
 end;
@@ -2321,7 +2306,7 @@ begin
         TFile.Move(DecisionPath + '.tmp', DecisionPath);
       except
         CancelExternalStartupCheck;
-        CenteredShowMessage('Die Auswahl zum SSH-Fingerabdruck konnte nicht übergeben werden.');
+        CenteredShowMessage(Tr('connection.fingerprintPassFailed'));
       end;
     finally
       if not ApplicationClosing then FStartupCheckTimer.Enabled := True;
@@ -2359,11 +2344,11 @@ begin
   if (TestResult = 'success') or (TestResult = 'save_failed') then
   begin
     FExternalConnectionState := ecsConnected;
-    ExternalConnectionStatusLbl.Caption := 'Verbindung hergestellt (SSH-Test)';
+    ExternalConnectionStatusLbl.Caption := Tr('connection.ok');
     if DetectedProject = '*' then
-      ExternalConnectionStatusLbl.Caption := 'Mehrere Compose-Projekte gefunden. Projektnamen bitte prüfen.'
+      ExternalConnectionStatusLbl.Caption := Tr('connection.multipleProjects')
     else if DetectedProject = '?' then
-      ExternalConnectionStatusLbl.Caption := 'SSH verbunden. Compose-Projekte konnten nicht abgefragt werden.'
+      ExternalConnectionStatusLbl.Caption := Tr('connection.projectsUnavailable')
     else if DetectedProject <> '' then
     begin
       for Ch in DetectedProject do
@@ -2390,44 +2375,44 @@ begin
           finally
             ExternalComposeProjectEdit.OnChange := ProjectNameChanged;
           end;
-          ExternalConnectionStatusLbl.Caption := 'Compose-Projekt erkannt: ' + DetectedProject;
+          ExternalConnectionStatusLbl.Caption := TrFmt('connection.projectDetected', [DetectedProject]);
         except
           on E: Exception do
-            CenteredShowMessage('Das erkannte Compose-Projekt konnte nicht gespeichert werden: ' + E.Message);
+            CenteredShowMessage(TrFmt('connection.projectSaveFailed', [E.Message]));
         end;
     end;
     UpdateInstallationModeHeaders;
     if TestResult = 'save_failed' then
-      CenteredShowMessage('Die SSH-Verbindung wurde hergestellt, der Server-Fingerabdruck konnte aber nicht gespeichert werden.')
+      CenteredShowMessage(Tr('connection.fingerprintSaveFailed'))
     else if (InstallHost <> '') and ExternalInstallationSelected then
       ConfirmServerInstallation(InstallHost);
     Exit;
   end;
   FExternalConnectionState := ecsDisconnected;
-  ExternalConnectionStatusLbl.Caption := 'Verbindung fehlgeschlagen';
+  ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
   UpdateInstallationModeHeaders;
   if TestResult = 'cancelled' then
-    ExternalConnectionStatusLbl.Caption := 'Verbindungsprüfung abgebrochen'
+    ExternalConnectionStatusLbl.Caption := Tr('connection.checkCancelled')
   else if TestResult = 'unreachable' then
-    CenteredShowMessage('Paperless extern nicht erreichbar.')
+    CenteredShowMessage(Tr('connection.unreachable'))
   else if TestResult = 'auth' then
-    CenteredShowMessage('Paperless extern erreichbar, Anmeldung abgelehnt. Bitte prüfen Sie die Zugangsdaten und die Anmeldeart.')
+    CenteredShowMessage(Tr('connection.loginRejected'))
   else if TestResult = 'changed_host' then
-    CenteredShowMessage('Der gespeicherte Server-Fingerabdruck hat sich geändert. Bitte prüfen Sie den Server-Schlüssel unabhängig. Die Verbindung wurde abgebrochen.')
+    CenteredShowMessage(Tr('connection.fingerprintChanged'))
   else if TestResult = 'fingerprint_tools' then
-    CenteredShowMessage('Der SSH-Fingerabdruck kann nicht ausgewertet werden. Im Windows-OpenSSH-Client fehlt ssh-keygen.exe.')
+    CenteredShowMessage(Tr('connection.keygenMissing'))
   else if TestResult = 'fingerprint_scan' then
-    CenteredShowMessage('Der SSH-Hostschlüssel konnte nicht abgerufen werden. Bitte Serveradresse, SSH-Port und Erreichbarkeit prüfen.')
+    CenteredShowMessage(Tr('connection.hostKeyUnavailable'))
   else if TestResult = 'fingerprint_unreadable' then
-    CenteredShowMessage('Der SSH-Hostschlüssel wurde abgerufen, sein Fingerabdruck konnte aber nicht ausgewertet werden.')
+    CenteredShowMessage(Tr('connection.fingerprintUnreadable'))
   else if TestResult = 'fingerprint_timeout' then
-    CenteredShowMessage('Die Wartezeit für die SSH-Fingerabdruckbestätigung ist abgelaufen.')
+    CenteredShowMessage(Tr('connection.fingerprintTimeout'))
   else if TestResult = 'fingerprint_dialog' then
-    CenteredShowMessage('Die SSH-Fingerabdruckabfrage konnte nicht angezeigt werden.')
+    CenteredShowMessage(Tr('connection.fingerprintDialogFailed'))
   else if (TestResult = 'hostkey') or (TestResult = 'unknown_host') then
-    CenteredShowMessage('Der Server-Fingerabdruck konnte nicht bestätigt werden. Bitte prüfen Sie den Server-Schlüssel.')
+    CenteredShowMessage(Tr('connection.fingerprintUnconfirmed'))
   else
-    CenteredShowMessage('Paperless extern: Der SSH-Verbindungstest ist fehlgeschlagen.');
+    CenteredShowMessage(Tr('connection.sshTestFailed'));
 end;
 
 // Read non-secret settings separately from the protected Windows credentials.
@@ -2459,7 +2444,7 @@ begin
   end;
   if SameText(Auth, 'SSH-Key') then ExternalAuthRadioGroup.ItemIndex := 1
   else if SameText(Auth, 'Passwort') then ExternalAuthRadioGroup.ItemIndex := 0
-  else raise Exception.Create('Unbekannte SSH-Anmeldeart in der Einstellungsdatei.');
+  else raise Exception.Create(Tr('connection.loginMethodUnknown'));
   ExternalAuthRadioGroupClick(nil);
   PasswordValue := ReadServerSecret(SettingsPath, 'Passwort');
   PassphraseValue := ReadServerSecret(SettingsPath, 'Passphrase');
@@ -2478,7 +2463,7 @@ begin
   if not (csLoading in ComponentState) and Assigned(Label1) and Assigned(Label8) and
      Assigned(Label5) and Assigned(Label2) and Assigned(Label27) and Assigned(Label25) then
     UpdateInstallationModeHeaders;
-  ExternalConnectionStatusLbl.Caption := 'Verbindung nicht getestet';
+  ExternalConnectionStatusLbl.Caption := Tr('connection.notTested');
 end;
 
 // Read the result asynchronously so the visible SSH prompt remains usable.
@@ -2493,7 +2478,7 @@ begin
     FExternalTestTimer.Enabled := False;
     FExternalTestResultPath := '';
     TestExternalConnectionBtn.Enabled := True;
-    ExternalConnectionStatusLbl.Caption := 'Kein Testergebnis - erneut testen';
+    ExternalConnectionStatusLbl.Caption := Tr('connection.noResult');
     Exit;
   end;
   if not FileExists(FExternalTestResultPath) then Exit;
@@ -2505,16 +2490,16 @@ begin
     FExternalTestTimer.Enabled := False;
     TestExternalConnectionBtn.Enabled := True;
     if FExternalTestInvalidated then
-      ExternalConnectionStatusLbl.Caption := 'Serverdaten geändert - erneut testen'
+      ExternalConnectionStatusLbl.Caption := Tr('connection.dataChanged')
     else if TestResult = 'success' then
     begin
-      ExternalConnectionStatusLbl.Caption := 'Verbindung hergestellt (SSH-Test)';
+      ExternalConnectionStatusLbl.Caption := Tr('connection.ok');
       FExternalConnectionState := ecsConnected;
       UpdateInstallationModeHeaders;
     end
     else
     begin
-      ExternalConnectionStatusLbl.Caption := 'Verbindung fehlgeschlagen';
+      ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
       FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
     end;
@@ -2547,41 +2532,41 @@ begin
      not TryStrToInt(Trim(ExternalPortEdit.Text), PortNumber) or
      (PortNumber < 1) or (PortNumber > 65535) then
   begin
-    CenteredShowMessage('Bitte Host, SSH-Port (1 bis 65535), Benutzername und Compose-Ordner ausfüllen.');
+    CenteredShowMessage(Tr('server.fieldsMissing'));
     Exit;
   end;
   for Ch in Host do
     if not CharInSet(Ch, ['A'..'Z', 'a'..'z', '0'..'9', '.', '-', ':', '_']) then
     begin
-      CenteredShowMessage('Host oder IP-Adresse enthält ungültige Zeichen.');
+      CenteredShowMessage(Tr('server.hostCharacters'));
       Exit;
     end;
   if Host[1] = '-' then
   begin
-    CenteredShowMessage('Der Host darf nicht mit einem Bindestrich beginnen.');
+    CenteredShowMessage(Tr('server.hostHyphen'));
     Exit;
   end;
   for Ch in UserName do
     if not CharInSet(Ch, ['A'..'Z', 'a'..'z', '0'..'9', '.', '-', '_']) then
     begin
-      CenteredShowMessage('Der Benutzername enthält ungültige Zeichen.');
+      CenteredShowMessage(Tr('server.userCharacters'));
       Exit;
     end;
   for Ch in ComposeFile do
     if Ord(Ch) < 32 then
     begin
-      CenteredShowMessage('Der Compose-Dateipfad enthält ungültige Steuerzeichen.');
+      CenteredShowMessage(Tr('server.composeCharacters'));
       Exit;
     end;
   if ComposeFile[1] <> '/' then
   begin
-    CenteredShowMessage('Bitte den absoluten Pfad zum Compose-Ordner auf dem Server eingeben.');
+    CenteredShowMessage(Tr('server.composeAbsolute'));
     Exit;
   end;
   if (ExternalAuthRadioGroup.ItemIndex = 1) and
      ((KeyFile = '') or not FileExists(KeyFile)) then
   begin
-    CenteredShowMessage('Bitte eine vorhandene SSH-Key-Datei angeben.');
+    CenteredShowMessage(Tr('server.keyFileRequired'));
     Exit;
   end;
   SettingsPath := IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName;
@@ -2595,7 +2580,7 @@ begin
          ((ExternalAuthRadioGroup.ItemIndex = 1) and
           (ExternalKeyPassphraseEdit.Text <> ReadServerSecret(SettingsPath, 'Passphrase'))) then
       begin
-        CenteredShowMessage('Bitte die aktuellen Zugangsdaten vor dem automatischen Test speichern.');
+        CenteredShowMessage(Tr('server.saveCredentialsFirst'));
         Exit;
       end;
       Ini := TAppSettingsIni.Create(SettingsPath);
@@ -2610,7 +2595,7 @@ begin
            ((ExternalAuthRadioGroup.ItemIndex = 1) and
             (KeyFile <> Trim(Ini.ReadString('Paperless Extern', 'SSH-Key-Datei', '')))) then
         begin
-          CenteredShowMessage('Bitte die aktuellen Serverdaten vor dem automatischen Test speichern.');
+          CenteredShowMessage(Tr('server.saveDataFirst'));
           Exit;
         end;
       finally
@@ -2619,7 +2604,7 @@ begin
     except
       on E: Exception do
       begin
-        CenteredShowMessage('Die gespeicherten Serverdaten konnten nicht geprüft werden: ' + E.Message);
+        CenteredShowMessage(TrFmt('server.dataCheckFailed', [E.Message]));
         Exit;
       end;
     end;
@@ -2701,12 +2686,12 @@ begin
     FExternalTestResultPath := ResultPath;
     FExternalTestStarted := GetTickCount;
     FExternalTestInvalidated := False;
-    ExternalConnectionStatusLbl.Caption := 'Verbindung wird getestet ...';
+    ExternalConnectionStatusLbl.Caption := Tr('connection.testing');
     TestExternalConnectionBtn.Enabled := False;
     Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '"';
     LaunchResult := ShellExecute(Handle, 'open', 'powershell.exe', PChar(Params), nil, SW_SHOWNORMAL);
     if NativeInt(LaunchResult) <= 32 then
-      raise Exception.Create('Das Fenster für den SSH-Test konnte nicht gestartet werden.');
+      raise Exception.Create(Tr('server.testWindowFailed'));
     FExternalTestTimer.Enabled := True;
   except
     on E: Exception do
@@ -2714,8 +2699,8 @@ begin
       if FileExists(ScriptPath) then DeleteFile(ScriptPath);
       FExternalTestResultPath := '';
       TestExternalConnectionBtn.Enabled := True;
-      ExternalConnectionStatusLbl.Caption := 'Verbindung fehlgeschlagen';
-      CenteredShowMessage('Der Verbindungstest konnte nicht vorbereitet werden: ' + E.Message);
+      ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
+      CenteredShowMessage(TrFmt('server.testPrepareFailed', [E.Message]));
     end;
   end;
 end;
@@ -2731,7 +2716,7 @@ begin
   if not TryStrToInt(Trim(ExternalWebPortEdit.Text), WebPort) or
      (WebPort < 1) or (WebPort > 65535) then
   begin
-    CenteredShowMessage('Bitte einen Paperless-Webport zwischen 1 und 65535 eingeben.');
+    CenteredShowMessage(Tr('server.webPortInvalid'));
     Exit;
   end;
   ExternalConnectionSettingsChanged(Sender);
@@ -2769,7 +2754,7 @@ begin
   except
     on E: Exception do
     begin
-      CenteredShowMessage('Serverdaten konnten nicht vollständig gespeichert werden. Einzelne Angaben können bereits gespeichert sein. ' + E.Message);
+      CenteredShowMessage(TrFmt('server.saveIncomplete', [E.Message]));
       Exit;
     end;
   end;
@@ -2836,13 +2821,7 @@ begin
   // Only Yes authorizes the server operation; No and Cancel leave the dialog without starting it.
   // Nur Ja bestätigt den Servervorgang; Nein und Abbrechen schließen den Dialog ohne Start.
   if CenteredMessageDlg(
-    'Wenn Sie auf Ja klicken, prüft das Programm zuerst den freien Speicherplatz auf dem entfernten Server. ' +
-    'Anschließend legt es den Backupordner unter folgendem Pfad an:' + sLineBreak + sLineBreak +
-    BackupFolder + sLineBreak + sLineBreak +
-    'Der verfügbare Speicherplatz wird Ihnen angezeigt. Stellen Sie sicher, dass auf dem Server genügend Platz ' +
-    'für Ihre Backups vorhanden ist.' + sLineBreak + sLineBreak +
-    'Wenn das Root-Dateisystem (/) voll läuft, kann der Server beim nächsten Neustart möglicherweise nicht mehr starten.' + sLineBreak + sLineBreak +
-    'Backupordner jetzt anlegen?',
+    TrFmt('server.createFolderConfirm', [BackupFolder]),
     mtWarning, [mbYes, mbNo, mbCancel], 0) = mrYes then
     BeginServerBackupCheck(BackupFolder);
 end;
@@ -2868,7 +2847,7 @@ begin
   end;
   if (Host = '') or (UserName <> 'root') then
   begin
-    CenteredShowMessage('Bitte zuerst die Serverdaten mit dem SSH-Benutzer root speichern.');
+    CenteredShowMessage(Tr('server.rootRequired'));
     Exit;
   end;
 
@@ -2883,10 +2862,7 @@ procedure TMainformFrm.ConfirmServerInstallation(const Host: string);
 begin
   if not ExternalInstallationSelected or ScriptBusy or FServerBackupCheckActive or
      ApplicationClosing then Exit;
-  if CenteredMessageDlg('Paperless auf ' + Host + ' unter ' + ServerInstallFolder + ' installieren?' +
-    sLineBreak + sLineBreak +
-    'Das Programm aktualisiert die Debian-Pakete und richtet Docker, Paperless und die ' +
-    'beschreibbare Samba-Gastfreigabe paperless-consume ein.',
+  if CenteredMessageDlg(TrFmt('server.installConfirm', [Host, ServerInstallFolder]),
     mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
   TabControl1.TabIndex := 0;
   TabControl1Change(TabControl1);
@@ -3810,6 +3786,48 @@ begin
   Label15.Caption := Tr('email.intro2');
   Label16.Caption := Tr('email.intro3');
   SaveEmailSettingsBtn.Caption := Tr('common.saveSettings');
+  // Settings
+  // Einstellungen
+  LanguageLbl.Caption := Tr('settings.language.label');
+  LanguageHintLbl.Caption := Tr('settings.language.restartHint');
+  InstallationModeRadioGroup.Caption := Tr('settings.installation');
+  InstallationModeRadioGroup.Items[0] := Tr('settings.installation.local');
+  InstallationModeRadioGroup.Items[1] := Tr('settings.installation.external');
+  Label26.Caption := Tr('tab.settings');
+  Label19.Caption := Tr('settings.trashDays');
+  OnlyIntegerAllowedLbl.Caption := Tr('settings.integersOnly');
+  SettingsSavedLbl.Caption := Tr('settings.saved');
+  Label39.Caption := Tr('settings.version.postgres');
+  Label40.Caption := Tr('settings.version.gotenberg');
+  Label41.Caption := Tr('settings.version.tika');
+  Label42.Caption := Tr('settings.version.alpine');
+  Label43.Caption := Tr('settings.version.busybox');
+  Label44.Caption := Tr('settings.version.paperless');
+  SaveSettingsBtn.Caption := Tr('common.saveSettings');
+  Memo1.Text := Tr('settings.versionInfo');
+  ProtectCustomFilesCB.Caption := Tr('settings.protectCompose');
+  OnlyPaperlessVersionCB.Caption := Tr('settings.onlyPaperless');
+  CheckBox1.Caption := Tr('settings.iKnow');
+  ExternalServerTitleLbl.Caption := Tr('settings.server.title');
+  ExternalHostLbl.Caption := Tr('settings.server.host');
+  ExternalPortLbl.Caption := Tr('settings.server.sshPort');
+  ExternalWebPortLbl.Caption := Tr('settings.server.webPort');
+  ExternalUserLbl.Caption := Tr('settings.server.user');
+  ExternalPasswordLbl.Caption := Tr('settings.server.password');
+  ExternalKeyLbl.Caption := Tr('settings.server.keyFile');
+  ExternalKeyPassphraseLbl.Caption := Tr('settings.server.passphrase');
+  ExternalComposePathLbl.Caption := Tr('settings.server.composePath');
+  ExternalComposeProjectLbl.Caption := Tr('settings.server.composeProject');
+  ExternalBackupFolderLbl.Caption := Tr('settings.server.backupFolder');
+  ExternalAuthRadioGroup.Caption := Tr('settings.server.login');
+  ExternalAuthRadioGroup.Items[0] := Tr('settings.server.password');
+  ExternalAuthRadioGroup.Items[1] := Tr('settings.server.sshKey');
+  UseSavedSshCredentialCB.Caption := Tr('settings.server.useSaved');
+  TestExternalConnectionBtn.Caption := Tr('settings.server.test');
+  CreateExternalBackupFolderBtn.Caption := Tr('settings.server.createFolder');
+  SaveExternalServerBtn.Caption := Tr('settings.server.save');
+  InstallServerPaperlessBtn.Caption := Tr('common.installPaperless');
+  Label38.Caption := Tr('settings.version.valkey');
   // Help
   // Hilfe
   Label21.Caption := Tr('tab.help');
@@ -3825,6 +3843,44 @@ begin
   NewsletterLbl.Caption := Tr('help.newsletter');
 end;
 
+// List the installed languages by their own names and select the current one.
+// Die vorhandenen Sprachen mit Eigennamen auflisten und die aktuelle auswählen.
+procedure TMainformFrm.FillLanguageList;
+var
+  Info: TLanguageInfo;
+begin
+  FLanguageCodes := nil;
+  LanguageCombo.Items.Clear;
+  for Info in AvailableLanguages do
+  begin
+    FLanguageCodes := FLanguageCodes + [Info.Code];
+    LanguageCombo.Items.Add(Info.Name);
+    if SameText(Info.Code, CurrentLanguageCode) then
+      LanguageCombo.ItemIndex := LanguageCombo.Items.Count - 1;
+  end;
+end;
+
+// Save the selected language and update the visible form texts at once.
+// Die gewählte Sprache speichern und die sichtbaren Formulartexte sofort aktualisieren.
+procedure TMainformFrm.LanguageComboChange(Sender: TObject);
+var
+  Index: Integer;
+begin
+  Index := LanguageCombo.ItemIndex;
+  if (Index < 0) or (Index > High(FLanguageCodes)) or
+     SameText(FLanguageCodes[Index], CurrentLanguageCode) then Exit;
+  if not SetLanguage(FLanguageCodes[Index]) then
+  begin
+    // A missing or invalid file falls back to en-US; show the language really in use.
+    // Bei fehlender oder ungültiger Datei gilt en-US; die tatsächlich aktive Sprache anzeigen.
+    FillLanguageList;
+  end;
+  ApplyLanguage;
+  UpdateInstallationModeHeaders;
+  UpdateScheduleHints;
+  LanguageHintLbl.Visible := True;
+end;
+
 // Lädt den gewählten Installationspfad und initialisiert Laufzeitstatus und Fortschrittsanzeige.
 // Logger erst bei bestätigtem, existierendem Ziel initialisieren; vor der Pfadwahl keine Laufzeitdateien anlegen.
 procedure TMainformFrm.FormCreate(Sender: TObject);
@@ -3834,8 +3890,10 @@ begin
   ApplyLanguage;
   // Start values; later status updates replace them.
   // Startwerte; spätere Statusmeldungen ersetzen sie.
+  ExternalConnectionStatusLbl.Caption := Tr('connection.notTested');
   BackupWiederherProgNeuStartLbl.Caption := Tr('main.restartRequired');
   BusyWaitLbl.Caption := Tr('main.pleaseWait');
+  FillLanguageList;
   ApplicationClosing := False;
   FVersionsReady := False;
   InstallationModeRadioGroup.ItemIndex := 0;
@@ -3914,7 +3972,6 @@ var
   OpenServerSettings: Boolean;
 begin
   if ApplicationClosing or Application.Terminated then Exit;
-  Label38.Caption := 'Valkey-Version:';
   Label3.Caption := 'Paperles-ngx v3';
   Label6.Caption := 'Paperles-ngx v3';
   Label9.Caption := 'Paperles-ngx v3';
@@ -4036,7 +4093,7 @@ begin
     BeginExternalStartupCheck;
   except
     on E: Exception do
-      CenteredShowMessage('Serverdaten konnten nicht geladen werden. Speichern bleibt gesperrt. ' + E.Message);
+      CenteredShowMessage(TrFmt('settings.server.loadFailed', [E.Message]));
   end;
   if LocalInstallationSelected then
   begin
@@ -5181,7 +5238,7 @@ begin
     if ScriptBusy or FServerBackupCheckActive or ApplicationClosing then Exit;
     if FStartupCheckHandle <> 0 then
     begin
-      CenteredShowMessage('Die SSH-Verbindung wird noch geprüft. Bitte danach erneut auf Einstellungen speichern klicken.');
+      CenteredShowMessage(Tr('settings.connectionChecking'));
       Exit;
     end;
     // Keep the same field order as the version snapshot and the server worker.
@@ -5199,12 +5256,10 @@ begin
         VersionTags[I] := ''
       else if VersionTags[I] = '' then
       begin
-        CenteredShowMessage('Bitte für jedes geänderte Versionsfeld einen Image-Tag angeben.');
+        CenteredShowMessage(Tr('settings.tagMissing'));
         Exit;
       end;
-    if CenteredMessageDlg('Paperless auf dem gespeicherten Server aktualisieren?' + sLineBreak + sLineBreak +
-      'Das Programm verwendet die aktuelle Compose-Datei auf dem Server und übernimmt geänderte Image-Tags. ' +
-      'Paperless wird heruntergefahren und nach dem Download der Images neu gestartet.',
+    if CenteredMessageDlg(Tr('settings.serverUpdateConfirm'),
       mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
     SettingsSavedLbl.Visible := False;
     TabControl1.TabIndex := 0;
@@ -5280,10 +5335,8 @@ begin
     IsUpdate := True;
     if not IsRestoreApplyingSettings then
       CenteredMessageBox(
-        'Paperless wird heruntergefahren und es wird nach Updates gesucht. ' + #13#10 +
-        'Sollten Updates vorliegen, werden diese installiert.' + #13#10 +
-        'Geben Sie Paperless nach dem Neustart Zeit.',
-        'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+        Tr('settings.updateInfo'),
+        Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
     TabControl1.TabIndex := 0;
     TabControl1Change(TabControl1);
     // Revoke version edit permission after the tab switch; saved values remain intact.
@@ -5993,7 +6046,7 @@ begin
             begin
               CenteredMessageBox('Backup abgeschlossen. Sie können das Programm jetzt schließen.' + #13#10 +
               'Bitte geben Sie Paperless Zeit zum starten.',
-              'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+              Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
             end;
             try
               WriteImageVersionWithSetupForm(BackupPath);
@@ -6055,7 +6108,7 @@ begin
           SaveBlankEmailSettings();
           if IsRestoreApplyingSettings then
           begin
-            CenteredMessageBox('Wiederherstellung abgeschlossen.', 'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+            CenteredMessageBox('Wiederherstellung abgeschlossen.', Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
             IsRestoreApplyingSettings := False;
             ClearRestoreProgressState;
           end
@@ -6148,14 +6201,14 @@ begin
             FinishScriptProgress('Mail-Einstellungen angewendet.', True);
             CenteredMessageBox('Mail-Einstellungen wurden angewendet. Sie können das Programm jetzt schließen.' + #13#10 +
               'Bitte geben Sie den Paperless Komponenten Zeit zum starten.',
-              'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+              Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
           end
           else
           begin
             FinishScriptProgress('Neustart abgeschlossen.', True);
             CenteredMessageBox('Neustart abgeschlossen. Sie können das Programm jetzt schließen.' + #13#10 +
               'Bitte geben Sie den Paperless Komponenten Zeit zum starten.',
-              'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+              Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
           end;
         end
         else
@@ -6200,7 +6253,7 @@ begin
           CenteredMessageBox('Neustart und Updatesuche abgeschlossen. Sie können das Programm jetzt schließen.' + #13#10 +
             'Bitte geben Sie den Paperless Komponenten Zeit zum starten.' + #13#10 +
             'Lagen Updates vor, wurden diese installiert.',
-            'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+            Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
         end
         else
         begin
