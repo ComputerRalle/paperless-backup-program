@@ -342,6 +342,7 @@ type
     function InstallLocalAfterServer: Boolean;
     procedure UpdateServerBackupButtons;
     procedure UpdateInstallationModeHeaders;
+    procedure ApplyLanguage;
     procedure CaptureVersionSnapshot;
     function VersionsChanged: Boolean;
     procedure LoadVersionsForMode(ExternalMode: Boolean; DefaultsOnly: Boolean = False);
@@ -714,7 +715,7 @@ var
   Comparison: Integer;
 begin
   ProgramVersion := GetExeVersion;
-  ProgramUpdateLbl.Caption := 'Update-Status unbekannt';
+  ProgramUpdateLbl.Caption := Tr('main.update.unknown');
   LogInfo('Checking program update. Current version: ' + ProgramVersion);
   try
     ResponseStream := TStringStream.Create;
@@ -751,13 +752,13 @@ begin
   ProgramUpdateLbl.Font.Color := clYellow;
   if Comparison > 0 then
   begin
-    ProgramUpdateLbl.Caption := 'Update vorhanden - hier klicken';
+    ProgramUpdateLbl.Caption := Tr('main.update.available');
     ProgramUpdateLbl.Font.Style := [fsBold];
     LogInfo('Program update available: ' + DownloadVersion);
   end
   else
   begin
-    ProgramUpdateLbl.Caption := 'Programm aktuell';
+    ProgramUpdateLbl.Caption := Tr('main.update.current');
     LogInfo('Program is up to date.');
   end;
 end;
@@ -1638,16 +1639,16 @@ begin
   UpdateServerBackupButtons;
   if ExternalInstallationSelected then
   begin
-    HeaderText := 'Paperless Backup Programm - Server';
+    HeaderText := Tr('header.server');
     case FExternalConnectionState of
-      ecsConnected: HeaderText := HeaderText + ' verbunden';
-      ecsDisconnected: HeaderText := HeaderText + ' nicht verbunden';
-      ecsNoData: HeaderText := HeaderText + ' - keine Verbindungsdaten';
-      ecsChecking: HeaderText := HeaderText + ' - Verbindung wird geprüft';
+      ecsConnected: HeaderText := HeaderText + ' ' + Tr('connection.header.connected');
+      ecsDisconnected: HeaderText := HeaderText + ' ' + Tr('connection.header.disconnected');
+      ecsNoData: HeaderText := HeaderText + ' - ' + Tr('connection.header.noData');
+      ecsChecking: HeaderText := HeaderText + ' - ' + Tr('connection.header.checking');
     end;
   end
   else
-    HeaderText := 'Paperless Backup Programm - Lokal';
+    HeaderText := Tr('header.local');
   Label1.Caption := HeaderText;
   Label8.Caption := HeaderText;
   Label5.Caption := HeaderText;
@@ -3746,11 +3747,9 @@ begin
       CenteredShowMessage('Installationspfad konnte nicht übernommen werden: ' + E.Message);
   end;
 end;
-// Lädt den gewählten Installationspfad und initialisiert Laufzeitstatus und Fortschrittsanzeige.
-// Logger erst bei bestätigtem, existierendem Ziel initialisieren; vor der Pfadwahl keine Laufzeitdateien anlegen.
-procedure TMainformFrm.FormCreate(Sender: TObject);
-var
-  Ini: TAppSettingsIni;
+// Set all fixed form texts in the current language. Changing status texts are set where they occur.
+// Alle festen Formulartexte in der aktuellen Sprache setzen. Wechselnde Statustexte werden an ihrer Stelle gesetzt.
+procedure TMainformFrm.ApplyLanguage;
 begin
   // Tab captions are matched by index only, so translating them is safe.
   // Registerbeschriftungen werden nur über den Index ausgewertet; Übersetzen ist daher sicher.
@@ -3761,6 +3760,48 @@ begin
   TabControl1.Tabs[4] := Tr('tab.settings');
   TabControl1.Tabs[5] := Tr('tab.help');
   AboutLbl.Caption := Tr('about.menu');
+  // Backup and restore
+  // Backup und Wiederherstellung
+  ChangelogBtn.Caption := Tr('main.openChangelog');
+  BuyMeACoffeBtn.Caption := Tr('main.buyCoffee');
+  StaticText4.Caption := Tr('main.coffeeHint');
+  PaperlessUpdateBtn.Caption := Tr('main.startUpdate');
+  HabeUpdaetGemachtCb.Caption := Tr('main.backupDone');
+  Button1.Caption := Tr('main.openInBrowser');
+  OpenManualBtn.Caption := Tr('main.openManual');
+  RestorePaperlessBackupBtn.Caption := Tr('main.restoreBackup');
+  StartPaperlessBackupBtn.Caption := Tr('main.startBackup');
+  LoadServerBackupHintPan.Hint := Tr('main.serverOnly');
+  SendServerBackupHintPan.Hint := Tr('main.serverOnly');
+  LoadServerBackupBtn.Caption := Tr('main.downloadBackup');
+  CancelServerTransferBtn.Caption := Tr('common.cancel');
+  SendServerBackupBtn.Caption := Tr('main.uploadBackup');
+  // Help
+  // Hilfe
+  Label21.Caption := Tr('tab.help');
+  Label22.Caption := Tr('help.intro');
+  ImpressumLbl.Caption := Tr('help.imprint');
+  PaplerlessPlayListLbl.Caption := Tr('help.playlist');
+  MeinYouTubeKanalLbl.Caption := Tr('help.channel');
+  Label23.Caption := Tr('help.legal');
+  Label24.Caption := Tr('help.paperlessTopics');
+  BackupProgrammAnleitungLbl.Caption := Tr('help.manual');
+  Label30.Caption := Tr('help.computerTopics');
+  Label31.Caption := Tr('help.newsletterHint');
+  NewsletterLbl.Caption := Tr('help.newsletter');
+end;
+
+// Lädt den gewählten Installationspfad und initialisiert Laufzeitstatus und Fortschrittsanzeige.
+// Logger erst bei bestätigtem, existierendem Ziel initialisieren; vor der Pfadwahl keine Laufzeitdateien anlegen.
+procedure TMainformFrm.FormCreate(Sender: TObject);
+var
+  Ini: TAppSettingsIni;
+begin
+  ApplyLanguage;
+  // Start values; later status updates replace them.
+  // Startwerte; spätere Statusmeldungen ersetzen sie.
+  BackupWiederherProgNeuStartLbl.Caption := Tr('main.restartRequired');
+  BusyWaitLbl.Caption := Tr('main.pleaseWait');
   ApplicationClosing := False;
   FVersionsReady := False;
   InstallationModeRadioGroup.ItemIndex := 0;
@@ -5740,7 +5781,7 @@ begin
     if not IsValidHost(Host) or not TryStrToInt(WebPortText, WebPort) or
        (WebPort < 1) or (WebPort > 65535) then
     begin
-      CenteredShowMessage('Bitte zuerst eine gültige Serveradresse und einen Paperless-Webport speichern.');
+      CenteredShowMessage(Tr('main.serverAddressMissing'));
       Exit;
     end;
     // Bracket an IPv6 host before appending the web port to the URL.
@@ -5750,7 +5791,7 @@ begin
     BrowserUrl := Format('http://%s:%d/', [Host, WebPort]);
   end;
   if NativeInt(ShellExecute(Handle, 'open', PChar(BrowserUrl), nil, nil, SW_SHOWNORMAL)) <= 32 then
-    CenteredShowMessage('Paperless konnte nicht im Browser geöffnet werden.');
+    CenteredShowMessage(Tr('main.browserFailed'));
 end;
 // Stage key and mail files separately; the worker applies them inside the restore lock.
 // Schlüssel und Maildatei vorbereiten. Der Worker übernimmt sie innerhalb der Wiederherstellungssperre.
@@ -6531,7 +6572,7 @@ procedure TMainformFrm.ChangelogBtnClick(Sender: TObject);
 begin
   ProgramUpdateLbl.Hide;
   if NativeInt(ShellExecute(Handle, 'open', PChar(ChangelogUrl), nil, nil, SW_SHOWNORMAL)) <= 32 then
-    CenteredShowMessage('Der Changelog konnte nicht im Browser geöffnet werden.');
+    CenteredShowMessage(Tr('main.changelogFailed'));
 end;
 
 // Die Programm-Downloadseite öffnen, wenn ein Update verfügbar ist.
