@@ -295,6 +295,10 @@ begin
   // Keep the designed width; otherwise a shorter translation narrows the status line of the installation.
   // Die entworfene Breite behalten, sonst verkürzt eine kürzere Übersetzung die Statuszeile der Installation.
   InstallLbl.AutoSize := False;
+  // Use the full width of the progress bar; longer lines end with an ellipsis instead of a cut letter.
+  // Die volle Breite des Fortschrittsbalkens nutzen; längere Zeilen enden mit Auslassungspunkten statt mitten im Wort.
+  InstallLbl.Width := ProgressBar2.Left + ProgressBar2.Width - InstallLbl.Left;
+  InstallLbl.EllipsisPosition := epEndEllipsis;
   InstallLbl.Caption := Tr('main.restartRequired');
   HinweisVerstandenBtn.Caption := Tr('setup.noticeUnderstood');
   InstallationCancelBtn.Caption := Tr('setup.cancelInstallation');
