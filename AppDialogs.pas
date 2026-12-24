@@ -382,6 +382,19 @@ begin
   end;
 end;
 
+// Grow the wrapped prompt with its text, so no translation is cut off at the bottom.
+// Den umbrochenen Hinweistext mit seinem Inhalt wachsen lassen, damit keine Übersetzung unten abgeschnitten wird.
+procedure FitPromptHeight(const PromptLbl: TLabel; const MinHeight: Integer);
+var
+  PromptWidth: Integer;
+begin
+  PromptWidth := PromptLbl.Width;
+  PromptLbl.AutoSize := True;
+  PromptLbl.AutoSize := False;
+  PromptLbl.Width := PromptWidth;
+  if PromptLbl.Height < MinHeight then PromptLbl.Height := MinHeight;
+end;
+
 // Fragt ein maskiertes Passwort ab und prüft bei Bedarf die Wiederholung. Leere oder abweichende Angaben führen erneut zur Eingabe.
 // Bei Abbruch bleibt das Ergebnis False; der temporäre Dialog wird in jedem Fall freigegeben.
 function RequestPasswordDialog(const DialogCaption, Prompt: string; const ConfirmPassword: Boolean; out Password: string; const CancelButtonCaption: string): Integer;
@@ -412,7 +425,7 @@ begin
       PromptLbl.AutoSize := False;
       PromptLbl.WordWrap := True;
       PromptLbl.Caption := Prompt;
-      PromptLbl.Height := 92;
+      FitPromptHeight(PromptLbl, 92);
 
       PromptTop := PromptLbl.Top + PromptLbl.Height + 12;
 
@@ -424,9 +437,9 @@ begin
 
       PasswordEdit := TEdit.Create(Dialog);
       PasswordEdit.Parent := Dialog;
-      PasswordEdit.Left := 160;
+      PasswordEdit.Left := 184;
       PasswordEdit.Top := PasswordLbl.Top - 3;
-      PasswordEdit.Width := Dialog.ClientWidth - 176;
+      PasswordEdit.Width := Dialog.ClientWidth - 200;
       PasswordEdit.PasswordChar := '*';
 
       if ConfirmPassword then
@@ -439,9 +452,9 @@ begin
 
         ConfirmEdit := TEdit.Create(Dialog);
         ConfirmEdit.Parent := Dialog;
-        ConfirmEdit.Left := 160;
+        ConfirmEdit.Left := 184;
         ConfirmEdit.Top := ConfirmLbl.Top - 3;
-        ConfirmEdit.Width := Dialog.ClientWidth - 176;
+        ConfirmEdit.Width := Dialog.ClientWidth - 200;
         ConfirmEdit.PasswordChar := '*';
         ButtonTop := ConfirmEdit.Top + 42;
       end
@@ -468,7 +481,7 @@ begin
       CancelBtn.ModalResult := mrIgnore;
       CancelBtn.Cancel := False;
       if CancelButtonCaption <> '' then
-        CancelButtonWidth := 260
+        CancelButtonWidth := 320
       else
         CancelButtonWidth := 100;
       CancelBtn.Width := CancelButtonWidth;
@@ -535,7 +548,7 @@ begin
       PromptLbl.AutoSize := False;
       PromptLbl.WordWrap := True;
       PromptLbl.Caption := Prompt;
-      PromptLbl.Height := 92;
+      FitPromptHeight(PromptLbl, 92);
 
       PasswordLbl := TLabel.Create(Dialog);
       PasswordLbl.Parent := Dialog;
