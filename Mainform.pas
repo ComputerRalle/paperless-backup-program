@@ -4019,12 +4019,12 @@ var
   OpenServerSettings: Boolean;
 begin
   if ApplicationClosing or Application.Terminated then Exit;
-  Label3.Caption := 'Paperles-ngx v3';
-  Label6.Caption := 'Paperles-ngx v3';
-  Label9.Caption := 'Paperles-ngx v3';
-  Label14.Caption := 'Paperles-ngx v3';
-  Label28.Caption := 'Paperles-ngx v3';
-  Label29.Caption := 'Paperles-ngx v3';
+  Label3.Caption := 'Paperless-ngx v3';
+  Label6.Caption := 'Paperless-ngx v3';
+  Label9.Caption := 'Paperless-ngx v3';
+  Label14.Caption := 'Paperless-ngx v3';
+  Label28.Caption := 'Paperless-ngx v3';
+  Label29.Caption := 'Paperless-ngx v3';
 
   AppDataFolder := LoadInstallationFolder;
 
