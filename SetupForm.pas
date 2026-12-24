@@ -292,6 +292,9 @@ begin
   Label1.Caption := Tr('setup.dockerDownload');
   KeePassXCLbl.Caption := Tr('setup.keepassVideo');
   WillkommenLbl.Caption := Tr('setup.welcome');
+  // Keep the designed width; otherwise a shorter translation narrows the status line of the installation.
+  // Die entworfene Breite behalten, sonst verkürzt eine kürzere Übersetzung die Statuszeile der Installation.
+  InstallLbl.AutoSize := False;
   InstallLbl.Caption := Tr('main.restartRequired');
   HinweisVerstandenBtn.Caption := Tr('setup.noticeUnderstood');
   InstallationCancelBtn.Caption := Tr('setup.cancelInstallation');
