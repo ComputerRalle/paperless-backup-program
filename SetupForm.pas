@@ -70,6 +70,7 @@ type
 
   private
     FInstallationRunning: Boolean;
+    procedure ApplyLanguage;
     { Private declarations }
     { Private Deklarationen }
   public
@@ -107,7 +108,7 @@ implementation
 {$R *.dfm}
 
 uses
-  Mainform, DockerComposeGenerator, ScriptGenerator, AppConfig, AppLogger, AppDialogs;
+  Mainform, DockerComposeGenerator, ScriptGenerator, AppConfig, AppLogger, AppDialogs, AppLanguage;
 // Ein erzeugtes Setup-PowerShell-Skript als versteckt markieren.
 procedure MarkSetupScriptHidden(const ScriptPath: string);
 var
@@ -280,10 +281,30 @@ begin
   end;
 end;
 
+// Set the start texts of the form in the current language.
+// Die Starttexte des Formulars in der aktuellen Sprache setzen.
+procedure TSetupFrm.ApplyLanguage;
+begin
+  Caption := Tr('setup.title');
+  DockerGefundenLbl.Caption := Tr('setup.dockerFound');
+  BitteBestaetigenLbl.Caption := Tr('setup.pleaseConfirm');
+  SieBenoetigenDockerLbl.Caption := Tr('setup.dockerRequired');
+  Label1.Caption := Tr('setup.dockerDownload');
+  KeePassXCLbl.Caption := Tr('setup.keepassVideo');
+  WillkommenLbl.Caption := Tr('setup.welcome');
+  InstallLbl.Caption := Tr('main.restartRequired');
+  HinweisVerstandenBtn.Caption := Tr('setup.noticeUnderstood');
+  InstallationCancelBtn.Caption := Tr('setup.cancelInstallation');
+  Label9.Caption := Tr('setup.testedWith');
+  PaperlessInstallierenBtn.Caption := Tr('common.installPaperless');
+  HinweisMemo.Text := Tr('setup.notice');
+end;
+
 // Make this form appear as a normal window in the Windows taskbar.
 // Dieses Formular als normales Fenster in der Windows-Taskleiste anzeigen.
 procedure TSetupFrm.FormCreate(Sender: TObject);
 begin
+  ApplyLanguage;
   SetWindowLong(Handle, GWL_EXSTYLE,
   GetWindowLong(Handle, GWL_EXSTYLE) or WS_EX_APPWINDOW);
   SetWindowLong(Handle, GWL_HWNDPARENT, 0);
@@ -320,7 +341,7 @@ begin
   InstallationCancelBtn.Visible := False;
   InstallationCancelBtn.Enabled := False;
   if AdditionalLocalInstallation then
-    HinweisVerstandenBtn.Caption := 'Zurück zum Serverbetrieb';
+    HinweisVerstandenBtn.Caption := Tr('setup.backToServer');
   // Make link labels readable in dark mode.
   // Link-Beschriftungen im dunklen Modus lesbar machen.
   with LinkKlickLbl do
@@ -367,7 +388,7 @@ begin
     else
     begin
       SieBenoetigenDockerLbl.Visible := True;
-      SieBenoetigenDockerLbl.Caption := 'Docker ist Installiert. Sie können Paperless installieren.';
+      SieBenoetigenDockerLbl.Caption := Tr('setup.dockerInstalled');
     end;
     WillkommenLbl.Visible := True;
     SieBenoetigenDockerLbl.Refresh;
@@ -384,12 +405,12 @@ begin
   begin
     // Paperless is installed, so the user can open it directly.
     // Paperless ist installiert, daher kann der Benutzer es direkt öffnen.
-    DockerGefundenLbl.Caption := 'Paperless Container gefunden. Installation nicht notwendig.';
+    DockerGefundenLbl.Caption := Tr('setup.containerFound');
     WillkommenLbl.Visible := True;
     ComputerRalleLbl.Visible := True;
     LinkKlickLbl.Caption:= PaperlessLocalUrl;
     IsPaperlessInstallation := True;
-    Label1.Caption:= 'Paperless öffnen:';
+    Label1.Caption:= Tr('setup.openPaperless');
     DockerGefundenLbl.Visible := True;
     with PaperlessInstallierenBtn do
     begin
@@ -406,10 +427,10 @@ begin
   begin
     // Paperless is running, so the user can open it directly.
     // Paperless läuft, daher kann der Benutzer es direkt öffnen.
-    DockerGefundenLbl.Caption := 'Paperless Container gefunden. Installation nicht notwendig.';
+    DockerGefundenLbl.Caption := Tr('setup.containerFound');
     LinkKlickLbl.Caption:= PaperlessLocalUrl;
     IsPaperlessInstallation := True;
-    Label1.Caption:= 'Paperless öffnen:';
+    Label1.Caption:= Tr('setup.openPaperless');
     DockerGefundenLbl.Visible := True;
     with PaperlessInstallierenBtn do
     begin
@@ -452,7 +473,7 @@ begin
       Ini.WriteDateTime('Einrichtung', 'Hinweis zuletzt verstanden', Now);
       Ini.UpdateFile;
     except
-      CenteredShowMessage('Einstellungen.ini kann nicht geschrieben werden. Rechte?');
+      CenteredShowMessage(Tr('setup.settingsNotWritable'));
     end;
    finally
     Ini.Free;
@@ -486,11 +507,8 @@ begin
   if not IsDockerInPath then
   begin
     CenteredMessageBox(
-    'Docker wurde nicht gefunden.' + #13#10 +
-    'Bitte installieren Sie Docker Desktop ganz normal,' + #13#10 +
-    'ohne „Als Administrator ausführen“ zu verwenden.' + #13#10 +
-    'Starten Sie danach den Computer neu und wiederholen Sie die Installation mit Paperless Backup Programm',
-    'Fehler',
+    Tr('setup.dockerMissing'),
+    Tr('common.error'),
     MB_OK or MB_ICONERROR or MB_TOPMOST);
     WantsInstall := False;
     ComputerRalleLbl.Visible := False;
@@ -505,7 +523,7 @@ begin
   end;
   // Step 2: Ask for confirmation before installation.
   // Schritt 2: Vor der Installation nach Bestätigung fragen.
-  if CenteredMessageDlg('Möchten Sie Paperless jetzt installieren?', mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
+  if CenteredMessageDlg(Tr('setup.installConfirm'), mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
   begin
     WantsInstall := False;
     IsPaperlessInstallation := False;
@@ -530,10 +548,8 @@ begin
   if not Self.RunCommand('docker', 'info', ExitCode) or (ExitCode <> 0) then
   begin
     CenteredMessageBox(
-      'Docker Desktop scheint nicht installiert oder gestartet zu sein, der Befehl "docker" funktioniert nicht korrekt.' + #13#10 + #13#10 +
-      'Stellen Sie sicher, dass Docker installiert und gestartet ist.' + #13#10 +
-      'Installieren und starten sie Docker Desktop. Sie werden zusätzlich zur Downloadseite von Docker Desktop geleitet.',
-      'Fehler',
+      Tr('setup.dockerNotRunning'),
+      Tr('common.error'),
       MB_OK or MB_ICONERROR or MB_TOPMOST);
       WantsInstall := False;
       ComputerRalleLbl.Visible := False;
@@ -589,7 +605,7 @@ procedure TSetupFrm.InstallationCancelBtnClick(Sender: TObject);
 begin
   InstallationCancelBtn.Enabled := False;
   InstallLbl.Visible := True;
-  InstallLbl.Caption := 'Installation wird abgebrochen. Bitte warten ...';
+  InstallLbl.Caption := Tr('status.installCancelling');
   ProgressBar2.Visible := True;
   MainformFrm.CancelPaperlessInstallation;
   HinweisVerstandenBtn.Enabled := False;
@@ -605,10 +621,8 @@ begin
   if not Self.RunCommand('docker', 'info', ExitCode) or (ExitCode <> 0) then
   begin
     CenteredMessageBox(
-      'Docker Desktop scheint nicht installiert oder gestartet zu sein, der Befehl "docker" funktioniert nicht korrekt.' + #13#10 + #13#10 +
-      'Stellen Sie sicher, dass Docker installiert und gestartet ist.' + #13#10 +
-      'Installieren und starten sie Docker Desktop. Sie werden zusätzlich zur Downloadseite von Docker Desktop geleitet.',
-      'Fehler',
+      Tr('setup.dockerNotRunning'),
+      Tr('common.error'),
       MB_OK or MB_ICONERROR or MB_TOPMOST);
       DockerAvailable := False;
       WantsInstall := False;
@@ -747,7 +761,7 @@ begin
   // Externe Vorgaenge sind noch nicht implementiert.
   if ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Externe Serveraktionen sind noch nicht verfügbar.');
+    CenteredShowMessage(Tr('common.externalUnavailable'));
     Exit;
   end;
   if ApplicationClosing or Application.Terminated then Exit;
@@ -814,7 +828,7 @@ begin
   if IsUpdate and not CustomFileProtected(ComposePath) then
   begin
     if not FileExists(ComposePath) then
-      raise Exception.Create('Die bisherige Compose-Datei fehlt.');
+      raise Exception.Create(Tr('setup.previousComposeMissing'));
     CandidatePath := TPath.Combine(AppDataFolder, '.paperless-update-' + TGUID.NewGuid.ToString + '.yml');
   end;
   SaveDockerComposeFile(CandidatePath, ComposeContent);
@@ -1030,17 +1044,16 @@ begin
   if not RunCommand('docker', 'compose -f "' + ComposePath + '" up -d', ExitCode) or (ExitCode <> 0) then
   begin
     CenteredMessageBox(
-      'Fehler beim Start von Docker Compose.' + #13#10 +
-      'Bitte prüfen Sie, ob Docker korrekt installiert und gestartet ist.',
-      'Fehler',
+      Tr('setup.composeStartFailed'),
+      Tr('common.error'),
       MB_OK or MB_ICONERROR or MB_TOPMOST);
   end
   else
   begin
     RunCommand('docker', 'image prune -f', ExitCode);
     CenteredMessageBox(
-      'Paperless wurde gestartet.',
-      'Erfolg',
+      Tr('setup.paperlessStarted'),
+      Tr('common.success'),
       MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
   end;
 end;

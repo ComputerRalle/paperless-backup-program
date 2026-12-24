@@ -866,7 +866,7 @@ begin
   if Assigned(SetupFrm) then
   begin
     SetupFrm.InstallLbl.Visible := True;
-    SetupFrm.InstallLbl.Caption := 'Installation wird abgebrochen. Bitte warten ...';
+    SetupFrm.InstallLbl.Caption := Tr('status.installCancelling');
     SetupFrm.InstallationCancelBtn.Enabled := False;
     Application.ProcessMessages;
   end;
@@ -3653,23 +3653,19 @@ begin
   if InstallationPathReady then Exit(True);
   Folder := DefaultInstallationFolder;
   PathChoice := CenteredMessageDlg(
-    'Das Paperless Backup Programm wird standardmäßig in Ihrem Benutzerverzeichnis installiert.' + #13#10 +
-    'Dadurch sind die Programmdateien normalerweise vor dem Zugriff anderer Benutzer geschützt.' + #13#10 +
-    'Administratoren können weiterhin darauf zugreifen.' + #13#10 + #13#10 +
-    'Sie können auch einen anderen Installationspfad wählen.' + #13#10 + #13#10 +
-    'Möchten Sie den Installationspfad ändern?', mtConfirmation, [mbYes, mbNo], 0, True);
+    Tr('setup.path.confirm'), mtConfirmation, [mbYes, mbNo], 0, True);
   if (PathChoice <> mrYes) and (PathChoice <> mrNo) then Exit;
   if PathChoice = mrYes then
   begin
     Folder := ExtractFileDir(AppDataFolder);
-    if not CenteredSelectDirectory('Übergeordneten Installationsordner auswählen', Folder) then Exit;
+    if not CenteredSelectDirectory(Tr('setup.path.select'), Folder) then Exit;
     Folder := InstallationFolderUnderParent(Folder);
   end;
   if ApplicationClosing or Application.Terminated then Exit;
   Folder := ExcludeTrailingPathDelimiter(ExpandFileName(Folder));
   try
     if not System.SysUtils.DirectoryExists(Folder) and not System.SysUtils.ForceDirectories(Folder) then
-      raise Exception.Create('Der Installationsordner kann nicht erstellt werden.');
+      raise Exception.Create(Tr('setup.path.createFailed'));
     ProbePath := IncludeTrailingPathDelimiter(Folder) + TGUID.NewGuid.ToString + '.tmp';
     TFile.WriteAllText(ProbePath, '', TEncoding.UTF8);
     TFile.Delete(ProbePath);
@@ -3721,7 +3717,7 @@ begin
     Result := True;
   except
     on E: Exception do
-      CenteredShowMessage('Installationspfad konnte nicht übernommen werden: ' + E.Message);
+      CenteredShowMessage(TrFmt('setup.path.applyFailed', [E.Message]));
   end;
 end;
 // Set all fixed form texts in the current language. Changing status texts are set where they occur.
@@ -4303,14 +4299,8 @@ begin
     if not (ApplicationClosing or Application.Terminated) then
     begin
       CenteredMessageBox(
-        'Bitte beachten: Es wird nun eine neue, für das Programm optimierte docker-compose.yml angelegt.' + #13#10 +
-        'Ein manuelles Wählen der Datei wird dadurch unnötig und vereinfacht die Nutzung des Programmes.' + #13#10 + #13#10 +
-        'Im nächsten Schritt fragt die Software, ob Paperless installiert werden soll.' + #13#10 + #13#10 +
-        'Bestätigen Sie diese Frage mit "Ja".' + #13#10 + #13#10 +
-        'Es werden dann weitere wichtige Einstellungen und Pfade erzeugt, um die neue Version verwendbar zu machen.' + #13#10 + #13#10 +
-        'Bitte machen Sie nach der erfolgten Installation ein neues Backup, mit dem "Paperless Backup Starten"-Button' + #13#10 +
-        'damit das Programm die benötigten Skripte und Einstellungen neu erzeugen und optimieren kann.',
-        'Hinweis',
+        Tr('setup.newCompose'),
+        Tr('common.notice'),
         MB_OK or MB_ICONINFORMATION or MB_TOPMOST
       );
 
@@ -4324,7 +4314,7 @@ begin
       end;
       if not WantsInstall then
       begin
-        CenteredShowMessage('Paperless-Installation wurde abgebrochen. Das Programm wird beendet.');
+        CenteredShowMessage(Tr('setup.cancelledExit'));
         Application.Terminate;
         Exit;
       end;
@@ -6005,29 +5995,17 @@ begin
           begin
             WriteStandardVersionAfterInstallation;
             if Assigned(SetupFrm) then SetupFrm.InstallationSucceeded := True;
-            CenteredMessageBox('Paperless wurde erfolgreich installiert und gestartet.' + #13#10 +
-              'Nach Bestätigung wird die ComputerRalle-Website im Browser geöffnet (https://computerralle.de).' + #13#10 +
-              'Paperless erreichen Sie unter http://localhost:8001. Geben Sie Paperless ein wenig Zeit zum Starten.',
-              'Installation abgeschlossen', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+            CenteredMessageBox(Tr('setup.done'),
+              Tr('setup.doneTitle'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
             if not ApplicationClosing and not Application.Terminated then
               ShellExecute(0, 'open', ComputerRalleSetupUrl, nil, nil, SW_SHOWNORMAL);
-            SetupFrm.DockerGefundenLbl.Caption := 'Paperless erfolgreich installiert.';
+            SetupFrm.DockerGefundenLbl.Caption := Tr('setup.installed');
             SetupFrm.PaperlessInstallierenBtn.Enabled := False;
             SetupFrm.BitteBestaetigenLbl.Visible := True;
-            SetupFrm.HinweisMemo.Lines.Clear;
-            SetupFrm.HinweisMemo.Lines.Add('Ihr Paperless wurde erfolgreich installiert.');
-            SetupFrm.HinweisMemo.Lines.Add(' ');
-            SetupFrm.HinweisMemo.Lines.Add('Nun können Sie Paperless starten, indem Sie Ihren Browser öffnen');
-            SetupFrm.HinweisMemo.Lines.Add('und folgende Adresse eingeben oder kopieren und einfügen, oder oben den gelben Link klicken:');
-            SetupFrm.HinweisMemo.Lines.Add(' ');
-            SetupFrm.HinweisMemo.Lines.Add(PaperlessLocalUrl);
-            SetupFrm.HinweisMemo.Lines.Add(' ');
-            SetupFrm.HinweisMemo.Lines.Add('Bitte geben Sie dem System ein wenig Zeit, bevor Sie die Seite aufrufen.');
-            SetupFrm.HinweisMemo.Lines.Add(' ');
-            SetupFrm.HinweisMemo.Lines.Add('Nach dem Öffnen von Paperless werden Sie gebeten einen Benutzernamen und ein Passwort zu vergeben. Speichern Sie diese Zugangsdaten in einem Passwortmanager wie KeePassXC!');
+            SetupFrm.HinweisMemo.Text := TrFmt('setup.installedInfo', [PaperlessLocalUrl]);
             SetupFrm.LinkKlickLbl.Caption := PaperlessFallbackLocalUrl;
-            SetupFrm.Label1.Caption := 'Paperless öffnen:';
-            SetupFrm.SieBenoetigenDockerLbl.Caption := 'Alles installiert.';
+            SetupFrm.Label1.Caption := Tr('setup.openPaperless');
+            SetupFrm.SieBenoetigenDockerLbl.Caption := Tr('setup.allInstalled');
             SetupFrm.KeePassXCLbl.Visible := True;
             SetupFrm.Label1.Visible := True;
             SetupFrm.LinkKlickLbl.Visible := True;
@@ -6037,7 +6015,7 @@ begin
             SetupFrm.InstallationCancelBtn.Visible := False;
             SetupFrm.HinweisVerstandenBtn.Enabled := True;
             if SetupFrm.AdditionalLocalInstallation then
-              SetupFrm.HinweisVerstandenBtn.Caption := 'Lokale Installation verwenden';
+              SetupFrm.HinweisVerstandenBtn.Caption := Tr('setup.useLocal');
           end
           else if IsBackup = True then
           begin
@@ -6067,7 +6045,7 @@ begin
             FinishScriptProgress('Installation abgebrochen.', False);
             if Assigned(SetupFrm) then
               SetupFrm.HinweisVerstandenBtn.Enabled := True;
-            CenteredShowMessage('Installation wurde abgebrochen. Vorhandene Docker-Volumes und Images wurden erhalten.');
+            CenteredShowMessage(Tr('setup.cancelledKept'));
             IsPaperlessInstallation := False;
             InstallCancelRequested := False;
           end
@@ -6115,7 +6093,7 @@ begin
           else
             CenteredMessageBox('Paperless wurde erfolgreich aktualisiert' + #13#10 +
             'Sie können Paperless nun im Browser öffnen (http://localhost:8001). Geben Sie Paperless ein wenig Zeit zum starten.',
-            'Installation abgeschlossen', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+            Tr('setup.doneTitle'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
           IsUpdate := False;
           PaperlessUpdate := False;
         end
