@@ -343,6 +343,7 @@ type
     procedure UpdateServerBackupButtons;
     procedure UpdateInstallationModeHeaders;
     procedure ApplyLanguage;
+    procedure UpdateScheduleHints;
     procedure CaptureVersionSnapshot;
     function VersionsChanged: Boolean;
     procedure LoadVersionsForMode(ExternalMode: Boolean; DefaultsOnly: Boolean = False);
@@ -1523,7 +1524,7 @@ var
 begin
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   // Ignore programmatic changes while restoring saved or rejected selections.
@@ -2085,7 +2086,7 @@ begin
     CheckScheduleAllowed;
     SettingsSavedLbl.Visible := False;
     if LocalInstallationSelected and FLocalStartupPending then
-      CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+      CenteredShowMessage(Tr('common.restartForLocal'));
   except
     on E: Exception do
     begin
@@ -3399,7 +3400,7 @@ begin
   end;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
@@ -3776,6 +3777,28 @@ begin
   LoadServerBackupBtn.Caption := Tr('main.downloadBackup');
   CancelServerTransferBtn.Caption := Tr('common.cancel');
   SendServerBackupBtn.Caption := Tr('main.uploadBackup');
+  // Schedule and retention
+  // Zeitplan und Aufbewahrung
+  Label12.Caption := Tr('schedule.currentSettings');
+  Label11.Caption := Tr('schedule.currentSettings');
+  AutoBackupCB.Caption := Tr('schedule.auto');
+  MondayCB.Caption := Tr('schedule.monday');
+  TuesdayCB.Caption := Tr('schedule.tuesday');
+  WednesdayCB.Caption := Tr('schedule.wednesday');
+  ThursdayCB.Caption := Tr('schedule.thursday');
+  FridayCB.Caption := Tr('schedule.friday');
+  SaturdayCB.Caption := Tr('schedule.saturday');
+  SundayCB.Caption := Tr('schedule.sunday');
+  HourLbl.Caption := Tr('schedule.hour');
+  MinuteLbl.Caption := Tr('schedule.minute');
+  UhrzeitLbl.Caption := Tr('schedule.time');
+  CreateBackupPlanBtn.Caption := Tr('schedule.create');
+  DeleteBackupPlanBtn.Caption := Tr('schedule.delete');
+  SaveRetentionBtn.Caption := Tr('retention.save');
+  Label4.Caption := Tr('retention.keep');
+  Label7.Caption := Tr('retention.info');
+  AllBackupsAreRetainedLbl.Caption := Tr('retention.allKept');
+  RetentionSavedLbl.Caption := Tr('retention.saved');
   // Help
   // Hilfe
   Label21.Caption := Tr('tab.help');
@@ -4384,12 +4407,12 @@ procedure TMainformFrm.StartPaperlessBackupScriptBtnClick(Sender: TObject);
 begin
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Externe Serveraktionen sind noch nicht verfügbar.');
+    CenteredShowMessage(Tr('common.externalUnavailable'));
     Exit;
   end;
   CreateBackupScript(ComposePath);
@@ -4624,16 +4647,16 @@ begin
   ProgramUpdateLbl.Hide;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Externe Serveraktionen sind noch nicht verfügbar.');
+    CenteredShowMessage(Tr('common.externalUnavailable'));
     Exit;
   end;
   FRetentionRestartChoice := CenteredMessageDlg(
-    'Paperless muss neu gestartet werden, um die Einstellungen zu übernehmen. Möchten Sie Paperless neu starten?',
+    Tr('common.restartPaperless'),
     mtConfirmation, [mbYes, mbNo], 0);
   if (FRetentionRestartChoice <> mrYes) and (FRetentionRestartChoice <> mrNo) then Exit;
   Ini := TAppSettingsIni.Create(IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName);
@@ -4674,7 +4697,7 @@ begin
         CreatePlannedBackupCmdScript(PlannedScript, ComposeFile, BackupBase, AppDataFolder, KeepBackupsSpE.Value);
       except
         on E: Exception do
-          CenteredShowMessage('Die Anzahl wurde gespeichert. Das geplante Backup-Skript konnte nicht aktualisiert werden: ' + E.Message);
+          CenteredShowMessage(TrFmt('retention.scriptNotUpdated', [E.Message]));
       end;
     end;
   end;
@@ -4772,12 +4795,12 @@ begin
   ProgramUpdateLbl.Hide;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Externe Serveraktionen sind noch nicht verfügbar.');
+    CenteredShowMessage(Tr('common.externalUnavailable'));
     Exit;
   end;
   // Create a script that removes the scheduled task.
@@ -4803,11 +4826,11 @@ begin
         GetExitCodeProcess(ShellExecuteInfo.hProcess, ExitCode);
         CloseHandle(ShellExecuteInfo.hProcess);
         if ExitCode <> 0 then
-          CenteredShowMessage('Der geplante Backup-Zeitplan konnte nicht vollständig entfernt werden.');
+          CenteredShowMessage(Tr('schedule.removeIncomplete'));
       end;
     end
     else
-      CenteredShowMessage('Zeitplan-Entfernen-Skript konnte nicht gestartet werden.');
+      CenteredShowMessage(Tr('schedule.removeStartFailed'));
   finally
     DeleteGeneratedScriptFile(CmdTargetPath);
   end;
@@ -4826,7 +4849,7 @@ begin
   finally
     Ini.Free;
   end;
-  CenteredShowMessage('Der geplante Backup-Zeitplan wurde entfernt.');
+  CenteredShowMessage(Tr('schedule.removed'));
 end;
 
 // Gespeicherte Zeitplaneinstellungen in die Formularsteuerelemente laden.
@@ -4884,7 +4907,7 @@ begin
         on E: Exception do
         begin
           LogWarning('Planned backup script could not be refreshed: ' + E.Message);
-          CenteredShowMessage('Das vorhandene Aufgabenskript konnte nicht aktualisiert werden: ' + E.Message);
+          CenteredShowMessage(TrFmt('schedule.taskScriptNotUpdated', [E.Message]));
         end;
       end;
     end;
@@ -4918,17 +4941,17 @@ begin
   ProgramUpdateLbl.Hide;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Externe Serveraktionen sind noch nicht verfügbar.');
+    CenteredShowMessage(Tr('common.externalUnavailable'));
     Exit;
   end;
   ScriptPath := '';
   OriginalButtonText := CreateBackupPlanBtn.Caption;
-  CreateBackupPlanBtn.Caption := 'Bitte warten ...';
+  CreateBackupPlanBtn.Caption := Tr('common.wait');
   CreateBackupPlanBtn.Enabled := False;
   try
   SaveScheduleSettings;
@@ -4949,9 +4972,7 @@ begin
   if (ComposePathFromIni = '') or
      not FileExists(ComposePathFromIni) then
   begin
-    CenteredShowMessage('Fehlender Docker-Compose-Pfad.' + sLineBreak +
-                'Bitte führen Sie zuerst ein reguläres Backup durch,' + sLineBreak +
-                'damit der Speicherort festgelegt werden kann.');
+    CenteredShowMessage(Tr('schedule.composePathMissing'));
     Exit;
   end;
 
@@ -4970,7 +4991,7 @@ begin
   if SundayCB.Checked then Weekdays := Weekdays + 'SUN,';
   if Weekdays = '' then
   begin
-    CenteredShowMessage('Bitte wählen Sie mindestens einen Wochentag aus.');
+    CenteredShowMessage(Tr('schedule.weekdayMissing'));
     Exit;
   end;
   Delete(Weekdays, Length(Weekdays), 1);
@@ -4987,7 +5008,7 @@ begin
       ComposePath := IncludeTrailingPathDelimiter(ComposePath) + DockerComposeFileName;
     if ComposePath = '' then
     begin
-      CenteredShowMessage('Fehler: Kein Docker-Compose-Pfad in der INI gespeichert.');
+      CenteredShowMessage(Tr('schedule.composePathNotSaved'));
       Exit;
     end;
 
@@ -4998,7 +5019,7 @@ begin
 
     TargetCmdPath := IncludeTrailingPathDelimiter(ExtractFilePath(ComposePath)) + 'paperless-backup-geplant.ps1';
   except
-    CenteredShowMessage('Fehler beim Lesen des Compose-Pfads.');
+    CenteredShowMessage(Tr('schedule.composePathReadFailed'));
     Exit;
   end;
 
@@ -5006,7 +5027,7 @@ begin
   TargetCmdPath := IncludeTrailingPathDelimiter(ExtractFilePath(ComposePath)) + 'paperless-backup-geplant.ps1';
   if not FileExists(TargetCmdPath) then
   begin
-    CenteredShowMessage('Das geplante Backup-Skript wurde nicht gefunden:' + sLineBreak + TargetCmdPath + sLineBreak + 'Bitte erzeugen Sie es zuerst.');
+    CenteredShowMessage(TrFmt('schedule.scriptMissingCreate', [TargetCmdPath]));
     Exit;
   end;
   // Write the scheduler setup script.
@@ -5033,15 +5054,15 @@ begin
       GetExitCodeProcess(ShellExecuteInfo.hProcess, ExitCode);
       CloseHandle(ShellExecuteInfo.hProcess);
       if ExitCode = 0 then
-        CenteredShowMessage('Geplantes Backup wurde erfolgreich angelegt.')
+        CenteredShowMessage(Tr('schedule.created'))
       else
-        CenteredShowMessage('Geplantes Backup konnte nicht angelegt werden.');
+        CenteredShowMessage(Tr('schedule.createFailed'));
     end
     else
-      CenteredShowMessage('Geplantes Backup konnte nicht angelegt werden.');
+      CenteredShowMessage(Tr('schedule.createFailed'));
   end
   else
-    CenteredShowMessage('Zeitplan-Anlegen-Skript konnte nicht gestartet werden.');
+    CenteredShowMessage(Tr('schedule.createStartFailed'));
   finally
     DeleteGeneratedScriptFile(ScriptPath);
     CreateBackupPlanBtn.Caption := OriginalButtonText;
@@ -5139,7 +5160,7 @@ begin
   ProgramUpdateLbl.Hide;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   // Always update the saved server project. Send only explicit tag edits.
@@ -5186,8 +5207,7 @@ begin
   else if Sender <> nil then
   begin
     RestartChoice := CenteredMessageDlg(
-      'Paperless muss neu gestartet werden, um die Einstellungen zu übernehmen. ' +
-      'Möchten Sie Paperless neu starten?', mtConfirmation, [mbYes, mbNo], 0);
+      Tr('common.restartPaperless'), mtConfirmation, [mbYes, mbNo], 0);
     if (RestartChoice <> mrYes) and (RestartChoice <> mrNo) then Exit;
   end;
   Ini := TAppSettingsIni.Create(IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName);
@@ -5347,12 +5367,12 @@ begin
   ProgramUpdateLbl.Hide;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Externe Serveraktionen sind noch nicht verfügbar.');
+    CenteredShowMessage(Tr('common.externalUnavailable'));
     Exit;
   end;
   SettingsSaved := False;
@@ -5554,7 +5574,7 @@ begin
     CreatePlannedBackupCmdScript(ScriptPath, ComposePath, BackupBase, AppDataFolder, KeepBackupsSpE.Value);
   except
     on E: Exception do
-      CenteredShowMessage('Das geplante Backup-Skript konnte nicht aktualisiert werden: ' + E.Message);
+      CenteredShowMessage(TrFmt('schedule.scriptNotUpdated', [E.Message]));
   end;
 end;
 
@@ -5567,7 +5587,7 @@ begin
   CmdPath := IncludeTrailingPathDelimiter(AppDataFolder) + 'GeplanterBackupTaskSkript.ps1';
   if not FileExists(CmdPath) then
   begin
-    CenteredShowMessage('Das geplante Backup-Skript wurde nicht gefunden: ' + CmdPath);
+    CenteredShowMessage(TrFmt('schedule.scriptMissing', [CmdPath]));
     Exit;
   end;
   MarkGeneratedScriptHidden(CmdPath);
@@ -5582,7 +5602,7 @@ begin
     CloseHandle(PI.hProcess);
   end
   else
-    CenteredShowMessage('Geplantes Backup-Skript konnte nicht gestartet werden.');
+    CenteredShowMessage(Tr('schedule.scriptStartFailed'));
 end;
 
 // Reserved click handler for the static text control.
@@ -5619,7 +5639,7 @@ begin
   end;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
@@ -6240,6 +6260,22 @@ begin
   HelpPan.Visible := False;
   SettingsSavedLbl.Visible:=False;
 end;
+// Show the hints that match the current scheduling state.
+// Die zum aktuellen Planungszustand passenden Hinweise anzeigen.
+procedure TMainformFrm.UpdateScheduleHints;
+begin
+  if BackupPlanPan.Enabled then
+  begin
+    Label13.Caption := Tr('schedule.containersStop');
+    Label20.Caption := Tr('retention.driveSize');
+  end
+  else
+  begin
+    Label13.Caption := Tr('schedule.backupFirst');
+    Label20.Caption := Tr('retention.backupFirst');
+  end;
+end;
+
 // Enable scheduling only after compose file and backup target are known.
 // Zeitplanung erst aktivieren, wenn Compose-Datei und Backup-Ziel bekannt sind.
 procedure TMainformFrm.CheckScheduleAllowed;
@@ -6268,8 +6304,6 @@ begin
     CreateBackupPlanBtn.Enabled := True;
     SaveRetentionBtn.Enabled := True;
     DeleteBackupPlanBtn.Enabled := True;
-    Label13.Caption := 'Beachten Sie, dass bei einem Plan die Paperless-Container gestoppt werden.';
-    Label20.Caption := 'Beachten Sie die Laufwerksgröße.';
   end
   else
   begin
@@ -6280,9 +6314,8 @@ begin
     CreateBackupPlanBtn.Enabled := False;
     SaveRetentionBtn.Enabled := False;
     DeleteBackupPlanBtn.Enabled := False;
-    Label13.Caption := 'Vor der Planung muss ein Backup erstellt werden.';
-    Label20.Caption := 'Vor der Einrichtung muss ein Backup erstellt werden.';
   end;
+  UpdateScheduleHints;
 end;
 
 
