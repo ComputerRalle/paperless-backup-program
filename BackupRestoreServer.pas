@@ -51,7 +51,7 @@ implementation
 
 uses
   System.SysUtils, System.Classes, System.IOUtils, System.JSON, System.Generics.Collections,
-  Vcl.Forms, AppConfig, ExternPaperless, DockerComposeGenerator;
+  Vcl.Forms, AppConfig, AppLanguage, ExternPaperless, DockerComposeGenerator;
 
 // Quote a value as a PowerShell single-quoted literal.
 // Einen Wert als einfach zitiertes PowerShell-Literal maskieren.
@@ -124,7 +124,7 @@ begin
   if (Length(Result) < 2) or not Result.StartsWith('/') or HasControlChars(Result) or
      (Pos('//', Result) > 0) or (Pos('/./', DelimitedPath) > 0) or
      (Pos('/../', DelimitedPath) > 0) then
-    raise Exception.Create('Bitte einen absoluten Linux-Pfad für einen eigenen Backupordner eingeben.');
+    raise Exception.Create(Tr('server.folderAbsolute'));
 end;
 
 // Check the service inside its container, regardless of the published host port.
@@ -715,7 +715,7 @@ var
   Tag: string;
 begin
   if Length(VersionTags) <> 7 then
-    raise Exception.Create('Die Imageversionen für den Server fehlen.');
+    raise Exception.Create(Tr('server.versionsMissing'));
   Lines.Add(' $title=''Server-Update fehlgeschlagen''');
   Lines.Add(' $installStep=''SSH-Verbindung aufbauen''');
   Lines.Add(' $installFailure=''''');
@@ -769,7 +769,7 @@ begin
       UserName := Trim(Ini.ReadString('Paperless Extern', 'Benutzer', ''));
       if not TryStrToInt(Trim(Ini.ReadString('Paperless Extern', 'SSH-Port', '')), PortNumber) or
         (PortNumber < 1) or (PortNumber > 65535) then
-        raise Exception.Create('Bitte zuerst einen gültigen SSH-Port speichern.');
+        raise Exception.Create(Tr('server.savePortFirst'));
       KeyFile := Trim(Ini.ReadString('Paperless Extern', 'SSH-Key-Datei', ''));
       Auth := Ini.ReadString('Paperless Extern', 'Anmeldung', 'Passwort');
       ComposeFile := RemoteComposeFile(Ini.ReadString('Paperless Extern', 'Compose-Datei', ''));
@@ -779,28 +779,28 @@ begin
       Ini.Free;
     end;
     if (Action = sbaInstallPaperless) and (UserName <> 'root') then
-      raise Exception.Create('Für die Installation muss der SSH-Benutzer root gespeichert sein.');
+      raise Exception.Create(Tr('server.rootUserRequired'));
     if not IsValidHost(Host) or not IsValidUser(UserName) then
-      raise Exception.Create('Bitte gültigen Server und Benutzernamen speichern.');
+      raise Exception.Create(Tr('server.saveHostUser'));
     if (((BackupFolder = '') and (Action = sbaCheckSpace)) or
         (Action in [sbaStartBackup, sbaStartRestore, sbaWatchRestore, sbaUpdateVersions])) and
        ((ComposeFile = '') or not ComposeFile.StartsWith('/') or HasControlChars(ComposeFile) or HasControlChars(Project)) then
-      raise Exception.Create('Bitte einen gültigen absoluten Compose-Ordner speichern.');
+      raise Exception.Create(Tr('server.saveComposeFolder'));
     if SameText(Auth, 'SSH-Key') then UseKey := True
     else if SameText(Auth, 'Passwort') then UseKey := False
-    else raise Exception.Create('Die gespeicherte Anmeldeart ist ungültig.');
+    else raise Exception.Create(Tr('server.loginMethodInvalid'));
     if UseKey and ((KeyFile = '') or not FileExists(KeyFile)) then
-      raise Exception.Create('Die gespeicherte SSH-Key-Datei wurde nicht gefunden.');
+      raise Exception.Create(Tr('server.savedKeyMissing'));
     if not UseKey and (ReadServerSecret(SettingsPath, 'Passwort') = '') then
-      raise Exception.Create('Bitte zuerst das SSH-Passwort speichern.');
+      raise Exception.Create(Tr('server.savePasswordFirst'));
 
     if Action in [sbaStartBackup, sbaListBackups, sbaUploadBackup, sbaListRestoreBackups,
       sbaStartRestore] then
       SavedBackupFolder := NormalizeServerBackupFolder(SavedBackupFolder);
     if (Action = sbaDownloadBackup) and not TDirectory.Exists(LocalDownloadFolder) then
-      raise Exception.Create('Der gewählte Windows-Zielordner ist nicht vorhanden.');
+      raise Exception.Create(Tr('server.windowsTargetMissing'));
     if (Action = sbaUploadBackup) and not TDirectory.Exists(LocalDownloadFolder) then
-      raise Exception.Create('Der gewählte lokale Backupordner ist nicht vorhanden.');
+      raise Exception.Create(Tr('server.localBackupMissing'));
     // Use the run ID for temporary result and progress files and for server-side workspaces.
     // Die Lauf-ID für temporäre Ergebnis- und Fortschrittsdateien sowie serverseitige Arbeitsordner verwenden.
     RunId := StringReplace(StringReplace(TGUID.NewGuid.ToString, '{', '', []), '}', '', []);
@@ -808,12 +808,12 @@ begin
     // Das erzeugte Skript jedes Aufrufs im Ordner Server aufbewahren.
     ServerDir := TPath.Combine(ExtractFilePath(SettingsPath), 'Server');
     if not TDirectory.Exists(ExtractFilePath(SettingsPath)) then
-      raise Exception.Create('Der Laufzeitordner des Programms ist nicht vorhanden.');
+      raise Exception.Create(Tr('server.runtimeFolderMissing'));
     TDirectory.CreateDirectory(ServerDir);
     ServerDirAttributes := GetFileAttributes(PChar(ServerDir));
     if (ServerDirAttributes = INVALID_FILE_ATTRIBUTES) or
        ((ServerDirAttributes and FILE_ATTRIBUTE_REPARSE_POINT) <> 0) then
-      raise Exception.Create('Der Server-Ordner muss ein direktes Verzeichnis im Laufzeitordner sein.');
+      raise Exception.Create(Tr('server.serverFolderInvalid'));
     ResultPath := TPath.Combine(TPath.GetTempPath, 'paperless-server-' + RunId + '.result');
     TFile.WriteAllText(ResultPath, '', TEncoding.UTF8);
     if Action in ServerWorkerActions then
@@ -1240,10 +1240,10 @@ begin
   CompletedBackupFolder := '';
   AvailableBackupFolders := nil;
   TransferCancelled := False;
-  Caption := 'Server-Backup: Prüfung fehlgeschlagen';
-  MessageText := 'Der Servervorgang hat kein lesbares Ergebnis geliefert.';
+  Caption := Tr('server.backup.checkFailed');
+  MessageText := Tr('server.noReadableResult');
   if ExitCode <> 0 then
-    MessageText := MessageText + sLineBreak + Format('PowerShell-Exitcode: %u.', [ExitCode]);
+    MessageText := MessageText + sLineBreak + TrFmt('server.powershellExitCode', [ExitCode]);
   if (ExitCode = 0) and FileExists(ResultPath) then
   begin
     Json := TJSONObject.ParseJSONValue(TFile.ReadAllText(ResultPath, TEncoding.UTF8));

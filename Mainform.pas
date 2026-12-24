@@ -2887,7 +2887,7 @@ begin
   if ScriptBusy or FServerBackupCheckActive or ApplicationClosing then Exit;
   if FStartupCheckHandle <> 0 then
   begin
-    CenteredShowMessage('Die Serververbindung und das Compose-Projekt werden noch geprüft.');
+    CenteredShowMessage(Tr('server.checkRunning'));
     Exit;
   end;
   FServerBackupCheckActive := True;
@@ -2902,23 +2902,23 @@ begin
     begin
       case Action of
         sbaInstallPaperless:
-          FServerBackupStatusText := 'SSH-Verbindung für die Paperless-Installation wird aufgebaut ...';
+          FServerBackupStatusText := Tr('status.server.connectInstall');
         sbaUpdateVersions:
-          FServerBackupStatusText := 'SSH-Verbindung für das Server-Update wird aufgebaut ...';
+          FServerBackupStatusText := Tr('status.server.connectUpdate');
         sbaStartBackup:
-          FServerBackupStatusText := 'Server-Backup wird vorbereitet. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.prepareBackup');
         sbaDownloadBackup:
-          FServerBackupStatusText := 'Backup-Download wird vorbereitet. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.prepareDownload');
         sbaUploadBackup:
-          FServerBackupStatusText := 'Speicherplatz auf dem Server wird geprüft. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.checkSpace');
         sbaListBackups, sbaListRestoreBackups:
-          FServerBackupStatusText := 'Gespeicherter Backupordner wird geprüft. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.checkFolder');
         sbaStartRestore:
-          FServerBackupStatusText := 'Server-Wiederherstellung wird vorbereitet. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.prepareRestore');
         sbaWatchRestore:
           FServerBackupStatusText := Tr('status.server.restoreQuery');
       else
-        FServerBackupStatusText := 'Backupstatus wird abgefragt. Bitte warten ...';
+        FServerBackupStatusText := Tr('status.server.queryBackup');
       end;
       PrepareScriptProgress(FServerBackupStatusText);
     end
@@ -2932,7 +2932,7 @@ begin
       InstallationModeRadioGroup.Enabled := False;
       // Keep the check visible on the settings tab.
       // Die laufende Prüfung auf dem Einstellungstab anzeigen.
-      StatusBar1.SimpleText := 'Bitte warten. Speicherplatzgrößen werden geprüft.';
+      StatusBar1.SimpleText := Tr('status.server.checkSizes');
       StatusBar1.SimplePanel := True;
     end;
     if FServerBackupCheckTimer = nil then
@@ -2951,29 +2951,29 @@ begin
   except
     on E: Exception do
       try
-        ErrorCaption := 'Server-Backup: Prüfung fehlgeschlagen';
+        ErrorCaption := Tr('server.backup.checkFailed');
         if Action in [sbaListRestoreBackups, sbaStartRestore, sbaWatchRestore] then
-          ErrorCaption := 'Server-Wiederherstellung: Prüfung fehlgeschlagen';
+          ErrorCaption := Tr('server.restore.checkFailed');
         if Action = sbaUpdateVersions then
         begin
-          ErrorCaption := 'Server-Update konnte nicht gestartet werden';
+          ErrorCaption := Tr('server.update.startFailed');
           FinishScriptProgress(ErrorCaption, False);
         end
         else if Action = sbaInstallPaperless then
         begin
-          ErrorCaption := 'Paperless-Installation konnte nicht gestartet werden';
+          ErrorCaption := Tr('server.install.startFailed');
           FinishScriptProgress(ErrorCaption, False);
         end
         else if Action = sbaDownloadBackup then
-          FinishScriptProgress('Backup-Download konnte nicht gestartet werden.', False)
+          FinishScriptProgress(Tr('server.download.startFailed'), False)
         else if Action = sbaUploadBackup then
-          FinishScriptProgress('Backup konnte nicht zum Server gesendet werden.', False)
+          FinishScriptProgress(Tr('server.upload.startFailed'), False)
         else if Action in [sbaListBackups, sbaListRestoreBackups] then
-          FinishScriptProgress('Server-Backups konnten nicht geprüft werden.', False)
+          FinishScriptProgress(Tr('server.list.startFailed'), False)
         else if Action in [sbaStartRestore, sbaWatchRestore] then
-          FinishScriptProgress('Server-Wiederherstellung konnte nicht gestartet oder abgefragt werden.', False)
+          FinishScriptProgress(Tr('server.restore.startFailed'), False)
         else if FServerBackupProgressActive then
-          FinishScriptProgress('Server-Backup konnte nicht gestartet oder abgefragt werden.', False);
+          FinishScriptProgress(Tr('server.backup.startFailed'), False);
         CenteredMessageBox(E.Message, ErrorCaption, MB_OK or MB_ICONWARNING);
       finally
         EndServerBackupCheck;
@@ -3087,8 +3087,7 @@ begin
           SaveVersionsForMode(True);
         except
           on E: Exception do
-            MessageText := MessageText + sLineBreak + sLineBreak +
-              'Das Server-Update war erfolgreich. Die Versionen konnten lokal nicht gespeichert werden: ' + E.Message;
+            MessageText := MessageText + sLineBreak + sLineBreak + TrFmt('server.update.versionsNotSaved', [E.Message]);
         end;
       if FServerBackupAction = sbaInstallPaperless then
       begin
@@ -3113,14 +3112,12 @@ begin
             ExternalComposeProjectEdit.Text := ComposeProjectName;
             ExternalWebPortEdit.Text := IntToStr(ServerInstallWebPort);
           except
-            MessageText := MessageText + sLineBreak + sLineBreak +
-              'Die Serverdaten konnten lokal nicht aktualisiert werden. Bitte den Compose-Ordner ' +
-              ServerInstallFolder + ', das Compose-Projekt ' + ComposeProjectName +
-              ' und den Paperless-Webport ' + IntToStr(ServerInstallWebPort) + ' speichern.';
+            MessageText := MessageText + sLineBreak + sLineBreak + TrFmt('server.install.dataNotSaved',
+              [ServerInstallFolder, ComposeProjectName, IntToStr(ServerInstallWebPort)]);
           end;
         end
         else if not Caption.StartsWith('Paperless') then
-          Caption := 'Paperless-Installation fehlgeschlagen';
+          Caption := Tr('server.install.failed');
       end;
       SelectableBackups := (FServerBackupAction in [sbaListBackups, sbaListRestoreBackups]) and OperationSucceeded and
         (Length(AvailableBackupFolders) > 0);
@@ -3135,31 +3132,30 @@ begin
     except
       on E: Exception do
       begin
-        Caption := 'Server-Backup: Prüfung fehlgeschlagen';
+        Caption := Tr('server.backup.checkFailed');
         if FServerBackupAction in [sbaListRestoreBackups, sbaStartRestore, sbaWatchRestore] then
-          Caption := 'Server-Wiederherstellung: Prüfung fehlgeschlagen';
+          Caption := Tr('server.restore.checkFailed');
         if FServerBackupAction = sbaUpdateVersions then
         begin
-          Caption := 'Server-Update: Ergebnis nicht verfügbar';
+          Caption := Tr('server.update.noResult');
           FinishScriptProgress(Caption, False);
         end
         else if FServerBackupAction = sbaInstallPaperless then
         begin
-          Caption := 'Paperless-Installation: Ergebnis nicht verfügbar';
+          Caption := Tr('server.install.noResult');
           FinishScriptProgress(Caption, False);
         end
         else if FServerBackupAction = sbaDownloadBackup then
-          FinishScriptProgress('Backup-Download: Ergebnis nicht verfügbar.', False)
+          FinishScriptProgress(Tr('server.download.noResult'), False)
         else if FServerBackupAction = sbaUploadBackup then
-          FinishScriptProgress('Backup-Upload: Ergebnis nicht verfügbar.', False)
+          FinishScriptProgress(Tr('server.upload.noResult'), False)
         else if FServerBackupAction in [sbaListBackups, sbaListRestoreBackups] then
-          FinishScriptProgress('Server-Backups: Prüfergebnis nicht verfügbar.', False)
+          FinishScriptProgress(Tr('server.list.noResult'), False)
         else if FServerBackupAction in [sbaStartRestore, sbaWatchRestore] then
-          FinishScriptProgress('Server-Wiederherstellung: Ergebnis nicht verfügbar.', False)
+          FinishScriptProgress(Tr('server.restore.noResult'), False)
         else if FServerBackupProgressActive then
-          FinishScriptProgress('Server-Backup: Ergebnis nicht verfügbar.', False);
-        CenteredMessageBox('Der Servervorgang konnte nicht ausgewertet werden.' +
-          sLineBreak + E.Message, Caption, MB_OK or MB_ICONWARNING);
+          FinishScriptProgress(Tr('server.backup.noResult'), False);
+        CenteredMessageBox(TrFmt('server.resultUnreadable', [E.Message]), Caption, MB_OK or MB_ICONWARNING);
         Exit;
       end;
     end;
@@ -3171,14 +3167,14 @@ begin
           // Display backup names and keep the canonical paths for the selected server operation.
           // Backupnamen anzeigen und die kanonischen Pfade für die gewählte Serveraktion behalten.
           if FServerBackupAction = sbaListRestoreBackups then
-            SelectionCaption := 'Backup auf dem Server wiederherstellen'
+            SelectionCaption := Tr('server.restore.title')
           else
-            SelectionCaption := 'Backup vom Server laden';
+            SelectionCaption := Tr('main.downloadBackup');
           SetLength(BackupNames, Length(AvailableBackupFolders));
           for I := 0 to High(AvailableBackupFolders) do
             BackupNames[I] := Copy(AvailableBackupFolders[I],
               LastDelimiter('/', AvailableBackupFolders[I]) + 1, MaxInt);
-          if CenteredSelectListItem(SelectionCaption, 'Backup auswählen:', BackupNames, SelectedIndex) then
+          if CenteredSelectListItem(SelectionCaption, Tr('server.selectBackup'), BackupNames, SelectedIndex) then
           begin
             if FServerBackupAction = sbaListRestoreBackups then
             begin
@@ -3192,23 +3188,22 @@ begin
         else if (FServerBackupAction in [sbaStartBackup, sbaWatchBackup]) and OperationSucceeded and
           (CompletedBackupFolder <> '') then
         begin
-          if CenteredMessageBox('Wollen Sie das Backup auf diesen Windows-Computer herunterladen?',
-            'Backup herunterladen', MB_YESNO or MB_ICONQUESTION or MB_DEFBUTTON2) = IDYES then
+          if CenteredMessageBox(Tr('server.download.confirm'),
+            Tr('server.download.title'), MB_YESNO or MB_ICONQUESTION or MB_DEFBUTTON2) = IDYES then
             DownloadSourceFolder := CompletedBackupFolder;
         end;
 
         if (DownloadSourceFolder <> '') and not ApplicationClosing then
-          CenteredSelectDirectory('Zielordner für den Backup-Download auswählen', DownloadTargetFolder);
+          CenteredSelectDirectory(Tr('server.download.selectFolder'), DownloadTargetFolder);
       except
         on E: Exception do
         begin
           DownloadTargetFolder := '';
           if FServerBackupAction = sbaListRestoreBackups then
-            CenteredMessageBox('Das Backup für die Wiederherstellung konnte nicht ausgewählt werden.' +
-              sLineBreak + E.Message, 'Server-Wiederherstellung', MB_OK or MB_ICONWARNING)
+            CenteredMessageBox(TrFmt('server.restore.selectFailed', [E.Message]), Tr('server.restore.shortTitle'), MB_OK or MB_ICONWARNING)
           else
-            CenteredMessageBox('Backup oder Zielordner konnte nicht ausgewählt werden.' + sLineBreak + E.Message,
-              'Backup herunterladen', MB_OK or MB_ICONWARNING);
+            CenteredMessageBox(TrFmt('server.download.selectFailed', [E.Message]),
+              Tr('server.download.title'), MB_OK or MB_ICONWARNING);
         end;
       end;
   finally
@@ -3237,15 +3232,8 @@ begin
     Ini.Free;
   end;
   Result := CenteredMessageBox(
-    'Wollen Sie dieses Backup auf dem Server wiederherstellen?' + sLineBreak + sLineBreak +
-    'Server: ' + Host + sLineBreak +
-    'Backup: ' + BackupFolder + sLineBreak + sLineBreak +
-    'Die aktuelle Paperless-Datenbank und die Ordner data, media und export werden überschrieben. ' +
-    'Paperless übernimmt den Schlüssel aus dem Backup. Fehlt er, wird der Legacy-Schlüssel des Programms verwendet. ' +
-    'Paperless ist während der Wiederherstellung vorübergehend nicht erreichbar.' + sLineBreak + sLineBreak +
-    'Bestätigen Sie nur, wenn das Backup aus einer vertrauenswürdigen Quelle stammt. ' +
-    'Der SQL-Dump wird mit den Rechten des Datenbankbenutzers ausgeführt.',
-    'Server-Wiederherstellung starten?', MB_YESNO or MB_ICONWARNING or MB_DEFBUTTON2) = IDYES;
+    TrFmt('server.restore.confirm', [Host, BackupFolder]),
+    Tr('server.restore.confirmTitle'), MB_YESNO or MB_ICONWARNING or MB_DEFBUTTON2) = IDYES;
 end;
 
 // Release the process and the temporary result before accepting another check.
@@ -3303,8 +3291,7 @@ begin
     ErrorCode := GetLastError;
     if ErrorCode <> ERROR_FILE_NOT_FOUND then
     begin
-      CenteredShowMessage('Der Abbruch konnte nicht angefordert werden. Bitte erneut versuchen.' +
-        sLineBreak + SysErrorMessage(ErrorCode));
+      CenteredShowMessage(TrFmt('server.cancelFailed', [SysErrorMessage(ErrorCode)]));
       Exit;
     end;
   end;
@@ -3313,7 +3300,7 @@ begin
   // Den Vorgang bis zur Rückmeldung über die Bereinigung aktiv halten.
   FServerTransferCancelRequested := True;
   CancelServerTransferBtn.Enabled := False;
-  FServerBackupStatusText := 'Übertragung wird abgebrochen. Bitte auf die Bereinigung warten ...';
+  FServerBackupStatusText := Tr('status.server.cancelling');
   UpdateScriptProgress(FServerBackupStatusText);
 end;
 
@@ -3338,7 +3325,7 @@ begin
      FServerBackupCheckActive or ApplicationClosing then Exit;
 
   LocalBackupFolder := '';
-  if not CenteredSelectDirectory('Lokalen Backupordner zum Senden auswählen', LocalBackupFolder) then Exit;
+  if not CenteredSelectDirectory(Tr('server.upload.selectFolder'), LocalBackupFolder) then Exit;
   BackupName := ExtractFileName(ExcludeTrailingPathDelimiter(LocalBackupFolder));
   if BackupName = '' then BackupName := LocalBackupFolder;
 
@@ -3353,15 +3340,12 @@ begin
   except
     on E: Exception do
     begin
-      CenteredMessageDlg('Der gespeicherte Server-Backupordner konnte nicht gelesen werden.' +
-        sLineBreak + E.Message, mtWarning, [mbOK], 0);
+      CenteredMessageDlg(TrFmt('server.folderReadFailed', [E.Message]), mtWarning, [mbOK], 0);
       Exit;
     end;
   end;
 
-  if CenteredMessageDlg('Wollen Sie das Backup „' + BackupName +
-    '“ auf den Server in den gespeicherten Ordner „' + ServerBackupFolder + '“ kopieren?' +
-    sLineBreak + 'Falls der Zielordner fehlt, legt das Programm ihn an.',
+  if CenteredMessageDlg(TrFmt('server.upload.confirm', [BackupName, ServerBackupFolder]),
     mtConfirmation, [mbYes, mbNo, mbCancel], 0) = mrYes then
     BeginServerBackupCheck('', sbaUploadBackup, LocalBackupFolder);
 end;
@@ -3379,7 +3363,7 @@ begin
   if ScriptBusy or FServerBackupCheckActive or ApplicationClosing then Exit;
   if LocalInstallationSelected = ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Die Betriebsart ist nicht eindeutig. Bitte die Einstellungen prüfen.');
+    CenteredShowMessage(Tr('common.modeAmbiguous'));
     Exit;
   end;
   if LocalInstallationSelected and FLocalStartupPending then
@@ -3392,10 +3376,7 @@ begin
     // Allow reconnection to the server job without authorizing a second run.
     // Einen laufenden Serverjob erneut beobachten, ohne einen zweiten Lauf zu bestätigen.
     PathChoice := CenteredMessageDlg(
-      'Ja: Server-Backup mit den gespeicherten Einstellungen starten. Paperless ist während der Sicherung vorübergehend nicht erreichbar.' +
-      sLineBreak + sLineBreak +
-      'Nein: Status des letzten oder laufenden Backups auf dem Server anzeigen.' + sLineBreak +
-      'Abbrechen: Dialog schließen.',
+      Tr('server.backup.choice'),
       mtConfirmation, [mbYes, mbNo, mbCancel], 0);
     case PathChoice of
       mrYes: BeginServerBackupCheck('', sbaStartBackup);
@@ -3614,7 +3595,7 @@ begin
      (WaitForSingleObject(FServerBackupCheckHandle, 0) = WAIT_TIMEOUT) then
   begin
     Action := caNone;
-    CenteredShowMessage('Der Servervorgang läuft noch. Mit Abbrechen können Sie die Übertragung beenden.');
+    CenteredShowMessage(Tr('close.serverCancellable'));
     Exit;
   end;
   // Keep the installer connected until the server reports its final status.
@@ -3624,7 +3605,7 @@ begin
      (WaitForSingleObject(FServerBackupCheckHandle, 0) = WAIT_TIMEOUT) then
   begin
     Action := caNone;
-    CenteredShowMessage('Der Servervorgang läuft noch. Bitte warten Sie auf das Ergebnis.');
+    CenteredShowMessage(Tr('close.serverRunning'));
     Exit;
   end;
   ApplicationClosing := True;
@@ -5694,7 +5675,7 @@ begin
   if ScriptBusy or FLocalRestoreActive or FServerBackupCheckActive or ApplicationClosing then Exit;
   if LocalInstallationSelected = ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Die Betriebsart ist nicht eindeutig. Bitte die Einstellungen prüfen.');
+    CenteredShowMessage(Tr('common.modeAmbiguous'));
     Exit;
   end;
   if LocalInstallationSelected and FLocalStartupPending then
@@ -5707,14 +5688,10 @@ begin
     // Keep the server mode out of the local restore and folder picker.
     // Im Servermodus die lokale Wiederherstellung und Ordnerauswahl überspringen.
     CenteredMessageBox(
-      'Wenn Sie lokale Backups wiederherstellen möchten, müssen Sie diese zunächst mit ' +
-      '„Backup zum Server senden“ in den gespeicherten Backupordner auf dem Server kopieren.',
-      'Backup auf dem Server wiederherstellen', MB_OK or MB_ICONINFORMATION);
+      Tr('server.restore.uploadFirst'),
+      Tr('server.restore.title'), MB_OK or MB_ICONINFORMATION);
     case CenteredMessageDlg(
-      'Ja: Ein Backup aus dem gespeicherten Serverordner zur Wiederherstellung auswählen.' +
-      sLineBreak + sLineBreak +
-      'Nein: Den Status der letzten oder laufenden Server-Wiederherstellung abfragen.' + sLineBreak +
-      'Abbrechen: Dialog schließen.',
+      Tr('server.restore.choice'),
       mtConfirmation, [mbYes, mbNo, mbCancel], 0) of
       mrYes: BeginServerBackupCheck('', sbaListRestoreBackups);
       mrNo: BeginServerBackupCheck('', sbaWatchRestore);
