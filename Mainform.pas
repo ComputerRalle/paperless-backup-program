@@ -1035,13 +1035,27 @@ const
     'Containerstart fehlgeschlagen.', 'Skript-Ausführungsrechte konnten nicht gesetzt werden.',
     'Fehler beim Herunterladen aktualisierter Images.', 'Fehler beim Aktualisieren der PostgreSQL Collation Version.',
     'PostgreSQL wurde innerhalb von 120 Sekunden nicht bereit.', 'Fehler: Datenbank-Dump fehlt:');
+  // Language keys for KnownErrors, in the same order. The scripts themselves always write German.
+  // Sprachschlüssel zu KnownErrors in gleicher Reihenfolge. Die Skripte selbst schreiben immer Deutsch.
+  ErrorKeys: array[0..29] of string = (
+    'script.error.dataBackup', 'script.error.dbDataBackup', 'script.error.exportBackup',
+    'script.error.mediaBackup', 'script.error.dataRestore', 'script.error.mediaRestore',
+    'script.error.exportRestore', 'script.error.dumpCreate', 'script.error.dumpCopy',
+    'script.error.containersStop', 'script.error.containersStart', 'script.error.dbBrokerStart',
+    'script.error.schemaReset', 'script.error.dbRestore', 'script.error.migrationRead',
+    'script.error.migrationNotReached', 'script.error.migrationUnknown', 'script.error.migrationFailed',
+    'script.error.volumePrune', 'script.error.imagePrune', 'script.error.dockerEngine',
+    'script.error.dockerCompose', 'script.error.composeInvalid', 'script.error.fileMissing',
+    'script.error.containerStart', 'script.error.scriptRights', 'script.error.imageDownload',
+    'script.error.collation', 'script.error.dbTimeout', 'script.error.dumpMissing');
 var
-  Line, Detail, Known: string;
+  Line, Detail: string;
+  I: Integer;
 begin
-  Result := 'Der Vorgang ist fehlgeschlagen. Fehlercode: ' + IntToStr(ExitCode);
+  Result := TrFmt('script.failed', [IntToStr(ExitCode)]);
   Line := ReadLastScriptOutputLine(OutputLogPath, '');
   if not Line.StartsWith(Marker) then
-    Exit(Result + sLineBreak + 'Die genaue Ursache konnte nicht ermittelt werden.');
+    Exit(Result + sLineBreak + Tr('script.causeUnknown'));
   Detail := Copy(Line, Length(Marker) + 1, MaxInt);
   // Match messages from scripts generated before the spelling correction.
   // Meldungen aus älteren Skripten für die Anzeige vereinheitlichen.
@@ -1049,15 +1063,15 @@ begin
     'Fehler beim Zurücksetzen des public Schemas.');
   Detail := Detail.Replace('Skript-Ausfuehrungsrechte konnten nicht gesetzt werden.',
     'Skript-Ausführungsrechte konnten nicht gesetzt werden.');
-  for Known in KnownErrors do
-    if Detail.StartsWith(Known) then
+  for I := Low(KnownErrors) to High(KnownErrors) do
+    if Detail.StartsWith(KnownErrors[I]) then
     begin
-      Result := Result + sLineBreak + sLineBreak + Known;
+      Result := Result + sLineBreak + sLineBreak + Tr(ErrorKeys[I]);
       if IsBackup or IsUpdate or PaperlessUpdate or IsRestoreApplyingSettings then
-        Result := Result + sLineBreak + sLineBreak + 'Paperless ist möglicherweise gestoppt. Bitte prüfen Sie den Zustand der Container.';
+        Result := Result + sLineBreak + sLineBreak + Tr('script.maybeStopped');
       Exit;
     end;
-  Result := Result + sLineBreak + 'Die genaue Ursache konnte nicht sicher ermittelt werden.';
+  Result := Result + sLineBreak + Tr('script.causeUncertain');
 end;
 // Shorten long script status texts for the label.
 // Lange Skriptstatus-Texte für das Label kürzen.
@@ -1076,15 +1090,19 @@ var
 begin
   Text := StatusText.Trim;
   if Text = '' then
-    Exit('Installation läuft. Bitte warten ...');
+    Exit(Tr('status.installRunning'));
+  // Do not search the program's own translated text for Docker keywords.
+  // Den eigenen übersetzten Text nicht nach Docker-Begriffen durchsuchen.
+  if Text = Tr('status.installStarting') then
+    Exit(Text);
   if Text.Contains('Pulling') or Text.Contains('Downloading') or Text.Contains('Extracting') or Text.Contains('Download complete') then
-    Result := 'Docker-Images werden geladen: ' + Text
+    Result := TrFmt('status.imagesLoading', [Text])
   else if Text.Contains('Pulled') or Text.Contains('Downloaded newer image') then
-    Result := 'Docker-Image geladen: ' + Text
+    Result := TrFmt('status.imageLoaded', [Text])
   else if Text.Contains('Creating') or Text.Contains('Created') then
-    Result := 'Container werden erstellt: ' + Text
+    Result := TrFmt('status.containersCreating', [Text])
   else if Text.Contains('Starting') or Text.Contains('Started') or Text.Contains('Running') then
-    Result := 'Container werden gestartet: ' + Text
+    Result := TrFmt('status.containersStarting', [Text])
   else
     Result := Text;
   Result := ShortenScriptStatusText(Result);
@@ -1099,7 +1117,7 @@ begin
   Result := CurrentPosition;
   if Result < 5 then
     Result := 5;
-  if Text = '' then Exit;
+  if (Text = '') or (StatusText = Tr('status.installStarting')) then Exit;
   if Text.Contains('pulling') then
     Result := Max(Result, 12);
   if Text.Contains('waiting') then
@@ -1174,38 +1192,38 @@ begin
   if FServerBackupProgressActive then
   begin
     if FServerBackupAction = sbaInstallPaperless then
-      Result := 'Paperless wird auf dem Server installiert. Bitte warten ...'
+      Result := Tr('status.server.installing')
     else if FServerBackupAction = sbaUpdateVersions then
-      Result := 'Paperless-Server wird aktualisiert. Bitte warten ...'
+      Result := Tr('status.server.updating')
     else if FServerBackupAction = sbaDownloadBackup then
-      Result := 'Backup wird heruntergeladen. Bitte warten ...'
+      Result := Tr('status.server.downloading')
     else if FServerBackupAction = sbaUploadBackup then
-      Result := 'Backup wird zum Server gesendet. Bitte warten ...'
+      Result := Tr('status.server.uploading')
     else if FServerBackupAction in [sbaListBackups, sbaListRestoreBackups] then
-      Result := 'Server-Backups werden gesucht. Bitte warten ...'
+      Result := Tr('status.server.searching')
     else if FServerBackupAction = sbaStartRestore then
-      Result := 'Server-Wiederherstellung läuft. Bitte warten ...'
+      Result := Tr('status.server.restoring')
     else if FServerBackupAction = sbaWatchRestore then
-      Result := 'Status der Server-Wiederherstellung wird abgefragt. Bitte warten ...'
+      Result := Tr('status.server.restoreQuery')
     else
-      Result := 'Server-Backup läuft. Bitte warten ...';
+      Result := Tr('status.server.backupRunning');
   end
-  else if StatusText.Contains('Mail-Einstellungen') then
-    Result := 'Mail-Einstellungen werden angewendet. Bitte warten ...'
+  else if StatusText = Tr('status.mailApplying') then
+    Result := Tr('status.mailApplying')
   else if IsBackup then
-    Result := 'Backup läuft. Bitte warten ...'
+    Result := Tr('status.backupRunning')
   else if IsRestoreApplyingSettings then
-    Result := 'Wiederherstellung läuft. Bitte warten ...'
-  else if IsUpdate or PaperlessUpdate or StatusText.Contains('Update') then
+    Result := Tr('status.restoreRunning')
+  else if IsUpdate or PaperlessUpdate or (StatusText = Tr('status.updateStarting')) then
     // Show the update installation status for the settings update workflow.
     // Beim Update über die Einstellungen den passenden Installationsstatus anzeigen.
-    Result := 'Update wird installiert. Bitte warten ...'
+    Result := Tr('status.updateInstalling')
   else if IsPaperlessInstallation then
-    Result := 'Installation läuft. Bitte warten ...'
-  else if StatusText.Contains('Neustart') then
-    Result := 'Neustart läuft. Bitte warten ...'
+    Result := Tr('status.installRunning')
+  else if StatusText = Tr('status.restartStarting') then
+    Result := Tr('status.restartRunning')
   else
-    Result := 'Wiederherstellung läuft. Bitte warten ...';
+    Result := Tr('status.restoreRunning');
 end;
 // Die Statusanzeige für laufende Skripte in der Anwendung vorbereiten.
 procedure TMainformFrm.PrepareScriptProgress(const StatusText: string);
@@ -1314,7 +1332,7 @@ begin
   end;
   BackupWiederherProgNeuStartLbl.Visible := True;
   if Success and RestoreProgress then
-    BackupWiederherProgNeuStartLbl.Caption := 'Wiederherstellung wird abgeschlossen. Bitte warten ...'
+    BackupWiederherProgNeuStartLbl.Caption := Tr('status.restoreFinishing')
   else
     BackupWiederherProgNeuStartLbl.Caption := StatusText.Trim;
   if Success then
@@ -2908,7 +2926,7 @@ begin
         sbaStartRestore:
           FServerBackupStatusText := 'Server-Wiederherstellung wird vorbereitet. Bitte warten ...';
         sbaWatchRestore:
-          FServerBackupStatusText := 'Status der Server-Wiederherstellung wird abgefragt. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.restoreQuery');
       else
         FServerBackupStatusText := 'Backupstatus wird abgefragt. Bitte warten ...';
       end;
@@ -5946,17 +5964,17 @@ begin
     Cmd := BuildPowerShellCommand(CmdTargetPath, OutputLogPath); // Script path.
     // Skriptpfad.
     if IsRestoreApplyingSettings then
-      RunningStatus := 'Wiederherstellung wird abgeschlossen. Bitte warten ...'
+      RunningStatus := Tr('status.restoreFinishing')
     else if IsUpdate then
-      RunningStatus := 'Update wird gestartet. Bitte warten ...'
+      RunningStatus := Tr('status.updateStarting')
     else if IsPaperlessInstallation then
-      RunningStatus := 'Paperless-Installation wird gestartet. Bitte warten ...'
+      RunningStatus := Tr('status.installStarting')
     else if IsBackup then
-      RunningStatus := 'Backup wird gestartet. Bitte warten ...'
+      RunningStatus := Tr('status.backupStarting')
     else if RestoreEstimateText.Trim <> '' then
-      RunningStatus := 'Wiederherstellung wird gestartet. Bitte warten ...'
+      RunningStatus := Tr('status.restoreStarting')
     else
-      RunningStatus := 'Wiederherstellung wird gestartet. Bitte warten ...';
+      RunningStatus := Tr('status.restoreStarting');
     if IsPaperlessInstallation then
     begin
       InstallCancelRequested := False;
@@ -5984,11 +6002,11 @@ begin
         if ExitCode = 0 then
         begin
           if IsPaperlessInstallation = True then
-            SuccessStatus := 'Paperless-Installation abgeschlossen.'
+            SuccessStatus := Tr('status.installDone')
           else if IsBackup = True then
-            SuccessStatus := 'Backupvorgang abgeschlossen.'
+            SuccessStatus := Tr('status.backupDone')
           else
-            SuccessStatus := 'Wiederherstellung abgeschlossen.';
+            SuccessStatus := Tr('status.restoreDone');
           if (IsPaperlessInstallation or IsBackup) and not IsRestoreApplyingSettings then
             FinishScriptProgress(SuccessStatus, True);
           if IsPaperlessInstallation = True then
@@ -6022,8 +6040,7 @@ begin
             FManualBackupSucceeded := True;
             if not IsAutostart then
             begin
-              CenteredMessageBox('Backup abgeschlossen. Sie können das Programm jetzt schließen.' + #13#10 +
-              'Bitte geben Sie Paperless Zeit zum starten.',
+              CenteredMessageBox(Tr('status.backupDoneInfo'),
               Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
             end;
             try
@@ -6035,14 +6052,14 @@ begin
           else if FLocalRestoreActive then
           begin
             FLocalRestoreSucceeded := True;
-            FinishScriptProgress('Wiederherstellung abgeschlossen.', True);
+            FinishScriptProgress(Tr('status.restoreDone'), True);
           end;
         end
         else
         begin
           if InstallCancelRequested and IsPaperlessInstallation then
           begin
-            FinishScriptProgress('Installation abgebrochen.', False);
+            FinishScriptProgress(Tr('status.installCancelled'), False);
             if Assigned(SetupFrm) then
               SetupFrm.HinweisVerstandenBtn.Enabled := True;
             CenteredShowMessage(Tr('setup.cancelledKept'));
@@ -6051,7 +6068,7 @@ begin
           end
           else
           begin
-            FinishScriptProgress('Vorgang fehlgeschlagen.', False);
+            FinishScriptProgress(Tr('status.failed'), False);
             if FLocalRestoreActive and FileExists(FLocalRestoreLogPath) then
               CenteredShowMessage('Wiederherstellung fehlgeschlagen. Das Protokoll enthält das Ergebnis ' +
                 'der Rückkehr und gegebenenfalls den Pfad zu den Rückfalldateien.' +
@@ -6080,26 +6097,25 @@ begin
           if FRetentionUpdateRequested then
             FRetentionUpdateSucceeded := True;
           if IsRestoreApplyingSettings then
-            FinishScriptProgress('Wiederherstellung abgeschlossen.', True)
+            FinishScriptProgress(Tr('status.restoreDone'), True)
           else
-            FinishScriptProgress('Update abgeschlossen.', True);
+            FinishScriptProgress(Tr('status.updateDone'), True);
           SaveBlankEmailSettings();
           if IsRestoreApplyingSettings then
           begin
-            CenteredMessageBox('Wiederherstellung abgeschlossen.', Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+            CenteredMessageBox(Tr('status.restoreDone'), Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
             IsRestoreApplyingSettings := False;
             ClearRestoreProgressState;
           end
           else
-            CenteredMessageBox('Paperless wurde erfolgreich aktualisiert' + #13#10 +
-            'Sie können Paperless nun im Browser öffnen (http://localhost:8001). Geben Sie Paperless ein wenig Zeit zum starten.',
+            CenteredMessageBox(Tr('status.updateDoneInfo'),
             Tr('setup.doneTitle'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
           IsUpdate := False;
           PaperlessUpdate := False;
         end
         else
         begin
-          FinishScriptProgress('Paperless-Update fehlgeschlagen.', False);
+          FinishScriptProgress(Tr('status.updateFailed'), False);
           CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode));
           IsUpdate := False;
           PaperlessUpdate := False;
@@ -6110,8 +6126,8 @@ begin
     end
     else
     begin
-      FinishScriptProgress('Skript konnte nicht gestartet werden.', False);
-      CenteredShowMessage('Fehler beim Starten des Skripts.');
+      FinishScriptProgress(Tr('status.scriptNotStarted'), False);
+      CenteredShowMessage(Tr('status.scriptStartError'));
       IsUpdate := False;
       PaperlessUpdate := False;
       IsRestoreApplyingSettings := False;
@@ -6148,11 +6164,11 @@ begin
     Cmd := BuildPowerShellCommand(CmdTargetPath, OutputLogPath); // Script path.
     // Skriptpfad.
     if WasApplyingEmailSettings then
-      RunningStatus := 'Mail-Einstellungen werden angewendet. Bitte warten ...'
+      RunningStatus := Tr('status.mailApplying')
     else if PaperlessUpdate then
-      RunningStatus := 'Update wird gestartet. Bitte warten ...'
+      RunningStatus := Tr('status.updateStarting')
     else
-      RunningStatus := 'Neustart wird gestartet. Bitte warten ...';
+      RunningStatus := Tr('status.restartStarting');
     PrepareScriptProgress(RunningStatus);
     if PaperlessUpdate = False then
     begin
@@ -6176,22 +6192,20 @@ begin
         begin
           if WasApplyingEmailSettings then
           begin
-            FinishScriptProgress('Mail-Einstellungen angewendet.', True);
-            CenteredMessageBox('Mail-Einstellungen wurden angewendet. Sie können das Programm jetzt schließen.' + #13#10 +
-              'Bitte geben Sie den Paperless Komponenten Zeit zum starten.',
+            FinishScriptProgress(Tr('status.mailApplied'), True);
+            CenteredMessageBox(Tr('status.mailAppliedInfo'),
               Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
           end
           else
           begin
-            FinishScriptProgress('Neustart abgeschlossen.', True);
-            CenteredMessageBox('Neustart abgeschlossen. Sie können das Programm jetzt schließen.' + #13#10 +
-              'Bitte geben Sie den Paperless Komponenten Zeit zum starten.',
+            FinishScriptProgress(Tr('status.restartDone'), True);
+            CenteredMessageBox(Tr('status.restartDoneInfo'),
               Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
           end;
         end
         else
         begin
-          FinishScriptProgress('Neustart fehlgeschlagen.', False);
+          FinishScriptProgress(Tr('status.restartFailed'), False);
           // Show a failure message when the process returns an error.
           // Eine Fehlermeldung anzeigen, wenn der Prozess einen Fehler zurückgibt.
           CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode));
@@ -6199,8 +6213,8 @@ begin
       end
       else
       begin
-        FinishScriptProgress('Skript konnte nicht gestartet werden.', False);
-        CenteredShowMessage('Fehler beim Starten des Prozesses.');
+        FinishScriptProgress(Tr('status.scriptNotStarted'), False);
+        CenteredShowMessage(Tr('status.processStartError'));
       end;
       ActiveControl := nil; // Remove focus from the current control.
       // Den Fokus vom aktuellen Steuerelement entfernen.
@@ -6227,15 +6241,13 @@ begin
         // Exit-Code 0 bedeutet Erfolg.
         if ExitCode = 0 then
         begin
-          FinishScriptProgress('Update abgeschlossen.', True);
-          CenteredMessageBox('Neustart und Updatesuche abgeschlossen. Sie können das Programm jetzt schließen.' + #13#10 +
-            'Bitte geben Sie den Paperless Komponenten Zeit zum starten.' + #13#10 +
-            'Lagen Updates vor, wurden diese installiert.',
+          FinishScriptProgress(Tr('status.updateDone'), True);
+          CenteredMessageBox(Tr('status.restartUpdateDoneInfo'),
             Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
         end
         else
         begin
-          FinishScriptProgress('Neustart und Updatesuche fehlgeschlagen.', False);
+          FinishScriptProgress(Tr('status.restartUpdateFailed'), False);
           // Show a failure message when the process returns an error.
           // Eine Fehlermeldung anzeigen, wenn der Prozess einen Fehler zurückgibt.
           CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode));
@@ -6243,8 +6255,8 @@ begin
       end
       else
       begin
-        FinishScriptProgress('Skript konnte nicht gestartet werden.', False);
-        CenteredShowMessage('Fehler beim Starten des Prozesses.');
+        FinishScriptProgress(Tr('status.scriptNotStarted'), False);
+        CenteredShowMessage(Tr('status.processStartError'));
       end;
       ActiveControl := nil; // Remove focus from the current control.
       // Den Fokus vom aktuellen Steuerelement entfernen.
@@ -6262,7 +6274,7 @@ begin
   // Abbrechen, wenn kein Compose-Pfad übergeben wurde.
   if ComposePath.Trim = '' then
   begin
-    CenteredShowMessage('Fehler: Es wurde kein gültiger Compose-Pfad gewählt.');
+    CenteredShowMessage(Tr('status.composePathInvalid'));
     Exit;
   end;
   ComposeName := StringReplace(ExtractFileName(ExcludeTrailingPathDelimiter(ComposePath)), ' ', '-', [rfReplaceAll]);
@@ -6373,7 +6385,7 @@ begin
 
   if not FileExists(ComposeYmlPath) then
   begin
-    CenteredShowMessage('Fehler: docker-compose.yml wurde im gewählten Ordner nicht gefunden.');
+    CenteredShowMessage(Tr('status.composeFileMissing'));
     Exit;
   end;
 
