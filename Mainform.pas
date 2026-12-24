@@ -3799,6 +3799,17 @@ begin
   Label7.Caption := Tr('retention.info');
   AllBackupsAreRetainedLbl.Caption := Tr('retention.allKept');
   RetentionSavedLbl.Caption := Tr('retention.saved');
+  // E-mail
+  // E-Mail
+  EMailHostLbl.Caption := Tr('email.host');
+  EMailPortLbl.Caption := Tr('email.port');
+  EMailHostUserLbl.Caption := Tr('email.user');
+  EMailHostPWLbl.Caption := Tr('email.password');
+  EMailFromLbl.Caption := Tr('email.from');
+  Label17.Caption := Tr('email.intro1');
+  Label15.Caption := Tr('email.intro2');
+  Label16.Caption := Tr('email.intro3');
+  SaveEmailSettingsBtn.Caption := Tr('common.saveSettings');
   // Help
   // Hilfe
   Label21.Caption := Tr('tab.help');
@@ -5125,7 +5136,7 @@ begin
         end;
       except
         on E: Exception do
-          CenteredShowMessage('Fehler beim Laden der Konfiguration: ' + E.Message);
+          CenteredShowMessage(TrFmt('email.loadFailed', [E.Message]));
       end;
     finally
       EnvList.Free;
@@ -5133,7 +5144,7 @@ begin
   end
   else
   begin
-    CenteredShowMessage('Die Datei "email-versand.env" existiert nicht.');
+    CenteredShowMessage(Tr('email.fileMissing'));
   end;
 end;
 
@@ -5303,7 +5314,7 @@ begin
   // Sicherstellen, dass der AppData-Ordner existiert.
   if not System.SysUtils.DirectoryExists(AppDataFolder) then
   begin
-    CenteredShowMessage('Der angegebene AppData-Ordner existiert nicht.');
+    CenteredShowMessage(Tr('common.appDataMissing'));
     Exit;
   end;
   if ExistingEmailEnvIsConfigured(EnvFilePath) then
@@ -5349,7 +5360,7 @@ begin
     EnvList.SaveToFile(EnvFilePath, TEncoding.UTF8);
   except
     on E: Exception do
-      CenteredShowMessage('Fehler beim Speichern der Datei: ' + E.Message);
+      CenteredShowMessage(TrFmt('common.fileSaveFailed', [E.Message]));
   end;
   // Clean up.
   // Aufräumen.
@@ -5384,7 +5395,7 @@ begin
   // Sicherstellen, dass der AppData-Ordner existiert.
   if not System.SysUtils.DirectoryExists(AppDataFolder) then
   begin
-    CenteredShowMessage('Der angegebene AppData-Ordner existiert nicht.');
+    CenteredShowMessage(Tr('common.appDataMissing'));
     Exit;
   end;
   if ExistingEmailEnvIsConfigured(EnvFilePath) and
@@ -5396,17 +5407,16 @@ begin
      (SSLoTLSRg.ItemIndex = -1) then
   begin
     LoadEmailSettings;
-    CenteredShowMessage('Vorhandene Mail-Einstellungen wurden geladen und nicht überschrieben.');
+    CenteredShowMessage(Tr('email.existingLoaded'));
     Exit;
   end;
   if CenteredMessageDlg(
-    'Paperless muss neu gestartet werden, um die Einstellungen zu übernehmen. ' +
-    'Möchten Sie die E-Mail-Einstellungen speichern und Paperless neu starten?',
+    Tr('email.saveConfirm'),
     mtConfirmation,
     [mbOk, mbCancel],
     0) <> mrOk then
   begin
-    CenteredShowMessage('Der Vorgang wurde abgebrochen.');
+    CenteredShowMessage(Tr('common.cancelled'));
     Exit;
   end;
   // Build the .env file content.
@@ -5448,7 +5458,7 @@ begin
     SettingsSaved := True;
   except
     on E: Exception do
-      CenteredShowMessage('Fehler beim Speichern der Datei: ' + E.Message);
+      CenteredShowMessage(TrFmt('common.fileSaveFailed', [E.Message]));
   end;
 
   // Clean up.
@@ -5482,7 +5492,7 @@ begin
   // Sicherstellen, dass der AppData-Ordner existiert.
   if not System.SysUtils.DirectoryExists(AppDataFolder) then
   begin
-    CenteredShowMessage('Der angegebene AppData-Ordner existiert nicht.');
+    CenteredShowMessage(Tr('common.appDataMissing'));
     Exit;
   end;
 
@@ -5545,7 +5555,7 @@ begin
       // Speicherfehler anzeigen.
       except
         on E: Exception do
-          CenteredShowMessage('Fehler beim Speichern der Datei: ' + E.Message);
+          CenteredShowMessage(TrFmt('common.fileSaveFailed', [E.Message]));
     end;
     // Clean up.
     // Aufräumen.
