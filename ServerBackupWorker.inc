@@ -8,20 +8,20 @@ begin
   try
     Lines.Add('set -eu');
     Lines.Add('umask 077');
-    Lines.Add('stage=''Docker-Verbindung prüfen''');
+    Lines.Add('stage=' + ShMsg('script.msg.checkDocker'));
     Lines.Add('build_dir=');
     Lines.Add('finish_launch() {');
     Lines.Add('  rc=$?');
     Lines.Add('  trap - EXIT');
     Lines.Add('  if [ -n "$build_dir" ]; then rm -f -- "$build_dir/Dockerfile" "$build_dir/worker.sh"; rmdir -- "$build_dir" || :; fi');
-    Lines.Add('  if [ "$rc" -ne 0 ]; then printf ''ERROR: %s (Exitcode %s).\n'' "$stage" "$rc"; fi');
+    Lines.Add('  if [ "$rc" -ne 0 ]; then printf ''ERROR: %s\n'' ' + ShMsg('script.msg.exitCodeDot', ['$stage', '$rc']) + '; fi');
     Lines.Add('  exit 0');
     Lines.Add('}');
     Lines.Add('trap finish_launch EXIT');
     Lines.Add('trap ''exit 1'' HUP INT TERM');
     Lines.Add('');
-    Lines.Add('# Keep Docker discovery, bind paths and the worker on the same local daemon.');
-    Lines.Add('# Docker-Ermittlung, Bind-Pfade und Backupcontainer auf demselben lokalen Daemon halten.');
+    // Keep Docker discovery, bind paths and the worker on the same local daemon.
+    // Docker-Ermittlung, Bind-Pfade und Backupcontainer auf demselben lokalen Daemon halten.
     Lines.Add('socket=/var/run/docker.sock');
     Lines.Add('[ -S "$socket" ]');
     Lines.Add('case "${DOCKER_HOST:-unix://$socket}" in "unix://$socket") ;; *) exit 1;; esac');
@@ -30,15 +30,15 @@ begin
     Lines.Add('profile=$(printf ''%s\n%s\n%s\n'' "$compose" "$project" "$target" | sha256sum)');
     Lines.Add('profile=${profile%% *}');
     Lines.Add('');
-    Lines.Add('# Use a fixed container name as a daemon-side lock and verify its ownership before reuse.');
-    Lines.Add('# Einen festen Containernamen als Sperre verwenden und vor der Wiederverwendung das Label prüfen.');
+    // Use a fixed container name as a daemon-side lock and verify its ownership before reuse.
+    // Einen festen Containernamen als Sperre verwenden und vor der Wiederverwendung das Label prüfen.
     // Also keep this version's launcher out of an active restore's mount and space checks.
     // Auch den Starter während einer Wiederherstellung von Mount- und Platzprüfungen fernhalten.
-    Lines.Add('stage=''Laufende Wiederherstellung prüfen''');
+    Lines.Add('stage=' + ShMsg('script.msg.checkRunningRestore'));
     Lines.Add('restore=$(docker ps -q --filter "name=^/paperless-pg18-restore-job$" --filter "label=de.computerralle.paperless.restore=pg18")');
-    Lines.Add('if [ -n "$restore" ]; then stage=''Eine Server-Wiederherstellung läuft bereits''; exit 1; fi');
+    Lines.Add('if [ -n "$restore" ]; then stage=' + ShMsg('script.msg.restoreAlreadyRunning') + '; exit 1; fi');
     Lines.Add('');
-    Lines.Add('stage=''Vorhandenen Backuplauf prüfen''');
+    Lines.Add('stage=' + ShMsg('script.msg.checkExistingBackup'));
     Lines.Add('old=$(docker ps -aq --no-trunc --filter "name=^/$job$" 2>/dev/null)');
     Lines.Add('if [ -n "$old" ]; then');
     Lines.Add('  [ "$(docker inspect --format ''{{index .Config.Labels "de.computerralle.paperless.backup"}}'' "$old" 2>/dev/null)" = pg18 ]');
@@ -46,14 +46,14 @@ begin
     Lines.Add('  case "$old_status" in');
     Lines.Add('    running|restarting|paused)');
     Lines.Add('      [ "$(docker inspect --format ''{{index .Config.Labels "de.computerralle.paperless.backup.profile"}}'' "$old")" = "$profile" ] ||');
-    Lines.Add('        { stage=''Ein Backup mit einem anderen Compose-Profil oder Backupziel läuft bereits''; exit 1; }');
+    Lines.Add('        { stage=' + ShMsg('script.msg.otherBackupRunning') + '; exit 1; }');
     Lines.Add('      printf ''OK: %s\n'' "$old"; exit 0;;');
     Lines.Add('    created|exited|dead) ;;');
     Lines.Add('    *) exit 1;;');
     Lines.Add('  esac');
     Lines.Add('fi');
     Lines.Add('');
-    Lines.Add('stage=''Compose-Datei und laufende Container ermitteln''');
+    Lines.Add('stage=' + ShMsg('script.msg.findContainers'));
     Lines.Add('compose_dir=${compose%/*}');
     Lines.Add('[ -n "$compose_dir" ] || compose_dir=/');
     Lines.Add('cd -- "$compose_dir"');
@@ -68,7 +68,7 @@ begin
     Lines.Add('case "$db" in ''''|*[!a-f0-9]*) exit 1;; esac');
     Lines.Add('[ "$web" != "$db" ]');
     Lines.Add('version=$(docker exec "$db" postgres --version 2>/dev/null)');
-    Lines.Add('case "$version" in ''postgres (PostgreSQL) 18.''*) ;; *) stage=''PostgreSQL 18 prüfen''; exit 1;; esac');
+    Lines.Add('case "$version" in ''postgres (PostgreSQL) 18.''*) ;; *) stage=' + ShMsg('script.msg.postgres18Check') + '; exit 1;; esac');
     Lines.Add('broker=$(compose_cmd ps -q broker 2>/dev/null || :)');
     Lines.Add('gotenberg=$(compose_cmd ps -q gotenberg 2>/dev/null || :)');
     Lines.Add('tika=$(compose_cmd ps -q tika 2>/dev/null || :)');
@@ -83,7 +83,7 @@ begin
     Lines.Add('  realpath -e -- "$source"');
     Lines.Add('}');
     Lines.Add('');
-    Lines.Add('stage=''Backupquellen aus den laufenden Containern ermitteln''');
+    Lines.Add('stage=' + ShMsg('script.msg.findSources'));
     Lines.Add('data=$(mount_source "$web" /usr/src/paperless/data)');
     Lines.Add('media=$(mount_source "$web" /usr/src/paperless/media)');
     Lines.Add('export_dir=$(mount_source "$web" /usr/src/paperless/export)');
@@ -91,31 +91,31 @@ begin
     Lines.Add('for source in "$data" "$media" "$export_dir" "$dbdata"; do');
     Lines.Add('  [ "$source" != / ] && [ -d "$source" ] && [ -r "$source" ]');
     Lines.Add('done');
-    Lines.Add('# An export below /mnt must be backed by an active mount, not a fallback directory on root.');
-    Lines.Add('# Exportpfade unter /mnt muessen aktiv eingehaengt sein, damit kein leerer Ersatzordner gesichert wird.');
+    // An export below /mnt must be backed by an active mount, not a fallback directory on root.
+    // Exportpfade unter /mnt muessen aktiv eingehaengt sein, damit kein leerer Ersatzordner gesichert wird.
     Lines.Add('case "$export_dir" in');
     Lines.Add('  /mnt/*)');
-    Lines.Add('    stage=''Export-Mount unter /mnt prüfen''');
+    Lines.Add('    stage=' + ShMsg('script.msg.checkExportMount'));
     Lines.Add('    export_mount=$(findmnt -n -o TARGET --target "$export_dir")');
     Lines.Add('    case "$export_mount" in /mnt|/mnt/*) ;; *) exit 1;; esac');
     Lines.Add('    ;;');
     Lines.Add('esac');
     Lines.Add('');
-    Lines.Add('stage=''Backupordner und freien Speicher prüfen''');
+    Lines.Add('stage=' + ShMsg('script.msg.checkTargetSpace'));
     Lines.Add('target=$(realpath -e -- "$target")');
     Lines.Add('case "$target" in /|*,*|*\"*|*''');
     Lines.Add('''*) exit 1;; esac');
     Lines.Add('[ -d "$target" ] && [ -w "$target" ]');
     Lines.Add('total=0');
     Lines.Add('db_size=0');
-    Lines.Add('stage=''Dateitypen der Paperless-Backupquellen prüfen''');
+    Lines.Add('stage=' + ShMsg('script.msg.checkFileTypes'));
     Lines.Add('for source in "$data" "$media" "$export_dir"; do');
     Lines.Add('  unfinished=$(find "$source" -mindepth 1 -maxdepth 1 -name ''.paperless-restore-*'' -print -quit)');
-    Lines.Add('  [ -z "$unfinished" ] || { stage=''Arbeitsordner einer früheren Wiederherstellung zuerst prüfen''; exit 1; }');
+    Lines.Add('  [ -z "$unfinished" ] || { stage=' + ShMsg('script.msg.checkOldWorkDir') + '; exit 1; }');
     Lines.Add('  unsupported=$(find "$source" -mindepth 1 ! -type f ! -type d -print -quit)');
-    Lines.Add('  [ -z "$unsupported" ] || { stage=''Backupquelle enthält eine Verknüpfung oder Spezialdatei, die nicht wiederhergestellt werden kann''; exit 1; }');
+    Lines.Add('  [ -z "$unsupported" ] || { stage=' + ShMsg('script.msg.sourceHasLink') + '; exit 1; }');
     Lines.Add('done');
-    Lines.Add('stage=''Backupordner und freien Speicher prüfen''');
+    Lines.Add('stage=' + ShMsg('script.msg.checkTargetSpace'));
     Lines.Add('for source in "$data" "$media" "$export_dir" "$dbdata"; do');
     Lines.Add('  case "$target/" in "$source/"*) exit 1;; esac');
     Lines.Add('  case "$source/" in "$target/"*) exit 1;; esac');
@@ -131,13 +131,13 @@ begin
     // Platz für die unkomprimierten Quelldaten, den zusätzlichen Datenbankdump und eine Reserve einplanen.
     Lines.Add('required=$((total + db_size + total / 10 + 1073741824))');
     Lines.Add('if [ "$space" -lt "$required" ]; then');
-    Lines.Add('  stage="Freier Speicher: $space Bytes, benötigt: ca. $required Bytes"');
+    Lines.Add('  stage=' + ShMsg('script.msg.spaceNeeded', ['$space', '$required']));
     Lines.Add('  exit 1');
     Lines.Add('fi');
     Lines.Add('');
-    Lines.Add('# Build the controlled worker image before stopping any application service.');
-    Lines.Add('# Das eigene Backupimage bauen, bevor ein Anwendungsdienst gestoppt wird.');
-    Lines.Add('stage=''Docker-Backupimage bereitstellen''');
+    // Build the controlled worker image before stopping any application service.
+    // Das eigene Backupimage bauen, bevor ein Anwendungsdienst gestoppt wird.
+    Lines.Add('stage=' + ShMsg('script.msg.prepareBackupImage'));
     Lines.Add('build_dir=$(mktemp -d)');
     Lines.Add('cat > "$build_dir/Dockerfile" <<''PAPERLESS_DOCKERFILE''');
     Lines.Add('FROM docker:cli');
@@ -150,17 +150,17 @@ begin
     Lines.Add('#!/bin/sh');
     Lines.Add('set -eu');
     Lines.Add('umask 077');
-    Lines.Add('stage=''Backup vorbereiten''');
+    Lines.Add('stage=' + ShMsg('script.msg.prepareBackup'));
     // Hold the shared Docker-volume lock until backup cleanup has restarted the services.
     // Die gemeinsame Docker-Volume-Sperre bis zum Dienstneustart beim Aufräumen halten.
     Lines.Add('exec 9>>/operation-lock/job.lock');
-    Lines.Add('if ! flock -n 9; then printf ''%s\n'' ''FEHLER: Ein Backup oder eine Wiederherstellung läuft bereits.''; exit 1; fi');
+    Lines.Add('if ! flock -n 9; then printf ''%s\n'' ' + ShText(TrFmt('script.msg.prefix.error', [Tr('script.msg.workerBusy')])) + '; exit 1; fi');
     Lines.Add('restart_db=0');
     Lines.Add('restart_web=0');
     Lines.Add('archive_progress_pid=');
     Lines.Add('');
-    Lines.Add('# Monitor archive size without inheriting the operation lock.');
-    Lines.Add('# Die Archivgröße anzeigen, ohne die Sperre an den Beobachter zu vererben.');
+    // Monitor archive size without inheriting the operation lock.
+    // Die Archivgröße anzeigen, ohne die Sperre an den Beobachter zu vererben.
     // Read the compressed archive size while tar writes it. Stop the observer before resuming services.
     // Beim Schreiben mit tar die komprimierte Archivgröße ermitteln. Den Beobachter vor dem Dienstneustart beenden.
     Lines.Add('archive_progress() {');
@@ -177,7 +177,7 @@ begin
     Lines.Add('    case "$bytes" in ''''|*[!0-9]*) continue;; esac');
     Lines.Add('    mib=$((bytes / 1048576))');
     Lines.Add('    if [ "$mib" -gt "$last_mib" ]; then');
-    Lines.Add('      printf ''Archiv %s: %s MiB geschrieben\n'' "$2" "$mib"');
+    Lines.Add('      printf ''%s\n'' ' + ShMsg('script.msg.archiveWritten', ['$2', '$mib']));
     Lines.Add('      last_mib=$mib');
     Lines.Add('    fi');
     Lines.Add('  done');
@@ -190,8 +190,8 @@ begin
     Lines.Add('  fi');
     Lines.Add('}');
     Lines.Add('');
-    Lines.Add('# Restore services stopped by this run, even when an archive fails.');
-    Lines.Add('# Die in diesem Lauf gestoppten Dienste auch bei Archivfehlern starten.');
+    // Restore services stopped by this run, even when an archive fails.
+    // Die in diesem Lauf gestoppten Dienste auch bei Archivfehlern starten.
     AddServerPaperlessReadyCheck(Lines);
     Lines.Add('resume_services() {');
     Lines.Add('  if [ "$restart_db" -eq 1 ]; then');
@@ -217,11 +217,12 @@ begin
     Lines.Add('  trap '''' HUP INT TERM');
     Lines.Add('  stop_archive_progress');
     Lines.Add('  if ! resume_services; then');
-    Lines.Add('    printf ''%s\n'' ''FEHLER: Paperless oder PostgreSQL konnte nicht wieder gestartet werden. Bitte auf dem Server prüfen.''');
+    Lines.Add('    printf ''%s\n'' ' + ShText(TrFmt('script.msg.prefix.error', [Tr('script.msg.servicesNotRestarted')])));
     Lines.Add('    rc=1');
     Lines.Add('  fi');
     Lines.Add('  if [ "$rc" -ne 0 ]; then');
-    Lines.Add('    printf ''FEHLER: %s. Unvollständige Dateien liegen gegebenenfalls unter %s.\n'' "$stage" "$partial"');
+    Lines.Add('    message=' + ShMsg('script.msg.incompleteFiles', ['$stage', '$partial']));
+    Lines.Add('    printf ''%s\n'' ' + ShMsg('script.msg.prefix.error', ['$message']));
     Lines.Add('  fi');
     Lines.Add('  exit "$rc"');
     Lines.Add('}');
@@ -242,7 +243,7 @@ begin
     Lines.Add('final="/backup/$stamp"');
     Lines.Add('trap finish EXIT');
     Lines.Add('trap ''exit 1'' HUP INT TERM');
-    Lines.Add('stage=''Freien Speicher unmittelbar vor der Sicherung erneut prüfen''');
+    Lines.Add('stage=' + ShMsg('script.msg.recheckSpace'));
     Lines.Add('free_kib=$(df -Pk /backup | awk ''NR == 2 { print $4 }'')');
     Lines.Add('case "$free_kib" in ''''|*[!0-9]*) exit 1;; esac');
     Lines.Add('[ "$free_kib" -ge $(((required + 1023) / 1024)) ]');
@@ -250,11 +251,11 @@ begin
     Lines.Add('mkdir -- "$partial"');
     Lines.Add('[ "$(docker inspect --format ''{{.State.Running}}'' "$web" 2>/dev/null)" = true ]');
     Lines.Add('[ "$(docker inspect --format ''{{.State.Running}}'' "$db" 2>/dev/null)" = true ]');
-    Lines.Add('printf ''Backup auf dem Server gestartet. Lauf-ID: %s\n'' "$run"');
+    Lines.Add('printf ''%s\n'' ' + ShMsg('script.msg.backupStarted', ['$run']));
     Lines.Add('');
-    Lines.Add('# Capture metadata before stopping Paperless; never send the key to the log.');
-    Lines.Add('# Metadaten vor dem Stopp sichern und den Schlüssel aus dem Log heraushalten.');
-    Lines.Add('stage=''Paperless-Schlüssel sichern''');
+    // Capture metadata before stopping Paperless; never send the key to the log.
+    // Metadaten vor dem Stopp sichern und den Schlüssel aus dem Log heraushalten.
+    Lines.Add('stage=' + ShMsg('script.msg.saveKey'));
     Lines.Add('printf ''%s\n'' "$stage"');
     Lines.Add('key=$(docker exec "$web" sh -c ''');
     Lines.Add('  if [ -n "${PAPERLESS_SECRET_KEY:-}" ]; then printf "%s" "$PAPERLESS_SECRET_KEY"');
@@ -264,10 +265,10 @@ begin
     Lines.Add('''*) exit 1;; esac');
     Lines.Add('printf ''PAPERLESS_SECRET_KEY=%s\n'' "$key" > "$partial/paperless_secret_key.txt"');
     Lines.Add('unset key');
-    Lines.Add('stage=''Image-Versionen und Maildatei sichern''');
+    Lines.Add('stage=' + ShMsg('script.msg.saveVersions'));
     Lines.Add('printf ''%s\n'' "$stage"');
     Lines.Add('image_version() {');
-    Lines.Add('  if [ -z "$1" ]; then printf ''%s'' unbekannt; return; fi');
+    Lines.Add('  if [ -z "$1" ]; then printf ''%s'' ' + ShMsg('script.msg.unknown') + '; return; fi');
     Lines.Add('  ref=$(docker inspect --format ''{{.Config.Image}}'' "$1" 2>/dev/null) || return 1');
     Lines.Add('  case "${ref##*/}" in');
     Lines.Add('    *@*) printf ''%s'' "${ref##*@}";;');
@@ -276,25 +277,26 @@ begin
     Lines.Add('  esac');
     Lines.Add('}');
     Lines.Add('{');
-    Lines.Add('  printf ''%s\n'' ''Paperless Backup - Toolversionen zum Zeitpunkt des Backups'' ''---------------------------------------------------------''');
+    Lines.Add('  printf ''%s\n'' ' + ShMsg('script.msg.versionsTitle') + ' ''---------------------------------------------------------''');
     Lines.Add('  printf ''Paperless-Version: %s\n'' "$(image_version "$web")"');
     Lines.Add('  printf ''Postgres-Version: %s\n'' "$(image_version "$db")"');
     Lines.Add('  printf ''Valkey-Version: %s\n'' "$(image_version "$broker")"');
     Lines.Add('  printf ''Gotenberg-Version: %s\n'' "$(image_version "$gotenberg")"');
     Lines.Add('  printf ''Tika-Version: %s\n'' "$(image_version "$tika")"');
-    Lines.Add('  printf ''Alpine-Version: unbekannt\nBusybox-Version: unbekannt\n\nBackup erstellt am: %s\n'' "$stamp"');
+    Lines.Add('  printf ''Alpine-Version: %s\nBusybox-Version: %s\n\n'' "$(image_version '''')" "$(image_version '''')"');
+    Lines.Add('  printf ''%s\n'' ' + ShMsg('script.msg.versionsCreated', ['$stamp']));
     Lines.Add('} > "$partial/image_versionen.txt"');
     Lines.Add('if [ -f /source-mail.enc ]; then cp -- /source-mail.enc "$partial/email-versand.env.enc"; fi');
     Lines.Add('');
-    Lines.Add('# Stop application writers before the logical dump and stop PostgreSQL before its physical archive.');
-    Lines.Add('# Paperless vor dem SQL-Dump und PostgreSQL vor dem physischen Archiv stoppen.');
-    Lines.Add('stage=''Paperless stoppen''');
+    // Stop application writers before the logical dump and stop PostgreSQL before its physical archive.
+    // Paperless vor dem SQL-Dump und PostgreSQL vor dem physischen Archiv stoppen.
+    Lines.Add('stage=' + ShMsg('script.msg.stopPaperless'));
     Lines.Add('printf ''%s\n'' "$stage"');
     Lines.Add('restart_web=1');
     Lines.Add('docker stop -t 90 "$web" >/dev/null 2>&1');
     Lines.Add('web_state=$(docker inspect --format ''{{.State.Running}}:{{.State.ExitCode}}'' "$web" 2>/dev/null)');
     Lines.Add('case "$web_state" in false:137) exit 1;; false:*) ;; *) exit 1;; esac');
-    Lines.Add('stage=''UTF-8-SQL-Dump erstellen''');
+    Lines.Add('stage=' + ShMsg('script.msg.createSqlDump'));
     Lines.Add('printf ''%s\n'' "$stage"');
     Lines.Add('dump="$partial/$prefix-db-1_backup.sql"');
     Lines.Add('docker exec "$db" sh -c ''');
@@ -303,14 +305,14 @@ begin
     Lines.Add('  exec pg_dump -w --encoding=UTF8 --no-owner --no-privileges -U "${POSTGRES_USER:-paperless}" -d "${POSTGRES_DB:-paperless}"');
     Lines.Add(''' > "$dump" 2>/dev/null');
     Lines.Add('[ -s "$dump" ]');
-    Lines.Add('stage=''PostgreSQL sauber stoppen''');
+    Lines.Add('stage=' + ShMsg('script.msg.stopPostgres'));
     Lines.Add('printf ''%s\n'' "$stage"');
     Lines.Add('restart_db=1');
     Lines.Add('docker stop -t 120 "$db" >/dev/null 2>&1');
     Lines.Add('[ "$(docker inspect --format ''{{.State.Running}}:{{.State.ExitCode}}'' "$db" 2>/dev/null)" = false:0 ]');
     Lines.Add('');
     Lines.Add('for role in data db_data_18 export media; do');
-    Lines.Add('  stage="Archiv $role schreiben"');
+    Lines.Add('  stage=' + ShMsg('script.msg.writeArchive', ['$role']));
     Lines.Add('  printf ''%s\n'' "$stage"');
     Lines.Add('  archive="$partial/${prefix}_$role.tar.gz"');
     Lines.Add('  archive_progress "$archive" "$role" 9>&- &');
@@ -318,32 +320,33 @@ begin
     Lines.Add('  if [ "$role" = db_data_18 ]; then');
     Lines.Add('    tar -czf "$archive" -C "/source-$role" . 2>/dev/null');
     Lines.Add('  else');
-    Lines.Add('    stage="Dateitypen im Volume $role prüfen"');
+    Lines.Add('    stage=' + ShMsg('script.msg.checkVolumeTypes', ['$role']));
     Lines.Add('    unsupported=$(find "/source-$role" -mindepth 1 ! -type f ! -type d -print -quit)');
-    Lines.Add('    if [ -n "$unsupported" ]; then stage="Volume $role enthält eine nicht wiederherstellbare Verknüpfung oder Spezialdatei"; exit 1; fi');
-    Lines.Add('    stage="Archiv $role schreiben"');
+    Lines.Add('    if [ -n "$unsupported" ]; then stage=' + ShMsg('script.msg.volumeHasLink', ['$role']) + '; exit 1; fi');
+    Lines.Add('    stage=' + ShMsg('script.msg.writeArchive', ['$role']));
     Lines.Add('    tar --hard-dereference -czf "$archive" -C "/source-$role" . 2>/dev/null');
     Lines.Add('  fi');
     Lines.Add('  stop_archive_progress');
     Lines.Add('done');
     Lines.Add('');
-    Lines.Add('# Bring Paperless back before validating the archives and publishing the completed directory.');
-    Lines.Add('# Paperless vor der Archivprüfung und der Freigabe des fertigen Ordners wieder starten.');
-    Lines.Add('stage=''Paperless und PostgreSQL wieder starten''');
+    // Bring Paperless back before validating the archives and publishing the completed directory.
+    // Paperless vor der Archivprüfung und der Freigabe des fertigen Ordners wieder starten.
+    Lines.Add('stage=' + ShMsg('script.msg.restartServices'));
     Lines.Add('printf ''%s\n'' "$stage"');
     Lines.Add('resume_services');
-    Lines.Add('stage=''Archive lesen und prüfen''');
+    Lines.Add('stage=' + ShMsg('script.msg.checkArchives'));
     Lines.Add('printf ''%s\n'' "$stage"');
     Lines.Add('for role in data db_data_18 export media; do');
     Lines.Add('  tar -tzf "$partial/${prefix}_$role.tar.gz" >/dev/null 2>&1');
     Lines.Add('done');
-    Lines.Add('stage=''Fertigen Backupordner freigeben''');
+    Lines.Add('stage=' + ShMsg('script.msg.publishBackup'));
     Lines.Add('printf ''%s\n'' "$stage"');
     // Publish only after service restart and archive validation, keeping any existing timestamp folder.
     // Erst nach Dienststart und Archivprüfung freigeben und vorhandene Zeitstempelordner erhalten.
     Lines.Add('mv -T -n -- "$partial" "$final"');
     Lines.Add('[ ! -e "$partial" ]');
-    Lines.Add('printf ''Backup abgeschlossen: %s/%s\n'' "$host_target" "$stamp"');
+    Lines.Add('printf ''%s\n'' ' + ShMsg('script.msg.backupDone', ['$host_target/$stamp']));
+    Lines.Add('printf ''' + ServerBackupCompleteMarker + '%s\n'' "$host_target/$stamp"');
     Lines.Add('PAPERLESS_WORKER');
     Lines.Add('image_hash=$(sha256sum "$build_dir/worker.sh" "$build_dir/Dockerfile" | awk ''{print $1}'' | sha256sum)');
     Lines.Add('image="paperless-backup-pg18:${image_hash%% *}"');
@@ -351,7 +354,7 @@ begin
     Lines.Add('  docker build -q -t "$image" "$build_dir" >/dev/null 2>&1');
     Lines.Add('fi');
     Lines.Add('');
-    Lines.Add('stage=''Backupcontainer starten''');
+    Lines.Add('stage=' + ShMsg('script.msg.startBackupContainer'));
     Lines.Add('if [ -n "$old" ]; then docker rm "$old" >/dev/null 2>&1; fi');
     Lines.Add('set -- --detach --name "$job" --restart=no --network none --stop-timeout 240 --log-driver local \');
     Lines.Add('  --label de.computerralle.paperless.backup=pg18 \');

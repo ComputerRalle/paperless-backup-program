@@ -8,6 +8,7 @@ uses
   Vcl.Styles,
   AppConfig in 'AppConfig.pas',
   AppDialogs in 'AppDialogs.pas',
+  AppLanguage in 'AppLanguage.pas',
   AppLogger in 'AppLogger.pas',
   BackupRestoreServer in 'BackupRestoreServer.pas',
   Crypto in 'Crypto.pas',
@@ -16,6 +17,7 @@ uses
   ExternPaperless in 'ExternPaperless.pas',
   Mainform in 'Mainform.pas' {MainformFrm},
   ScriptGenerator in 'ScriptGenerator.pas',
+  ScriptMessages in 'ScriptMessages.pas',
   SetupForm in 'SetupForm.pas' {SetupFrm};
 
 {$R *.res}
@@ -31,6 +33,9 @@ begin
       Halt(1);
     end;
   end;
+  // Load texts before any form is created so captions can use Tr().
+  // Texte vor dem Erzeugen der Formulare laden, damit Beschriftungen Tr() nutzen können.
+  InitLanguage;
   Application.Initialize;
   Application.MainFormOnTaskbar := True;
   TStyleManager.TrySetStyle('Windows Modern Dark SE');

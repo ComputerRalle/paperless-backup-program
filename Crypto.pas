@@ -39,7 +39,7 @@ procedure DecryptFileWithPassword(const SourceFile, TargetFile, Password: string
 implementation
 
 uses
-  System.Classes, System.IOUtils;
+  System.Classes, System.IOUtils, AppLanguage;
 
 type
   NTSTATUS = LongInt;
@@ -190,7 +190,7 @@ function BCryptDestroyHash(hHash: BCRYPT_HASH_HANDLE): NTSTATUS; stdcall; extern
 procedure CheckStatus(const Status: NTSTATUS; const Operation: string);
 begin
   if Status <> STATUS_SUCCESS then
-    raise Exception.Create(Operation + ' fehlgeschlagen. NTSTATUS=$' + IntToHex(Cardinal(Status), 8));
+    raise Exception.Create(TrFmt('crypto.failed', [Operation, IntToHex(Cardinal(Status), 8)]));
 end;
 
 // Einen beschreibbaren Byte-Zeiger oder nil für ein leeres Byte-Array zurückgeben.
@@ -236,7 +236,7 @@ end;
 function ReadUInt32(const Source: TBytes; var Offset: Integer): ULONG;
 begin
   if Offset + SizeOf(Result) > Length(Source) then
-    raise Exception.Create('Verschlüsselte Daten sind unvollständig.');
+    raise Exception.Create(Tr('crypto.incomplete'));
   Move(Source[Offset], Result, SizeOf(Result));
   Inc(Offset, SizeOf(Result));
 end;
@@ -245,7 +245,7 @@ end;
 function ReadBytes(const Source: TBytes; var Offset: Integer; const Count: Integer): TBytes;
 begin
   if (Offset < 0) or (Count < 0) or (Int64(Offset) + Count > Length(Source)) then
-    raise Exception.Create('Verschlüsselte Daten sind unvollständig.');
+    raise Exception.Create(Tr('crypto.incomplete'));
   SetLength(Result, Count);
   if Count > 0 then
     Move(Source[Offset], Result[0], Count);
@@ -257,7 +257,7 @@ function RandomBytes(const Count: Integer): TBytes;
 begin
   SetLength(Result, Count);
   if Count > 0 then
-    CheckStatus(BCryptGenRandom(nil, BytesData(Result), Count, BCRYPT_USE_SYSTEM_PREFERRED_RNG), 'Zufallsdaten erzeugen');
+    CheckStatus(BCryptGenRandom(nil, BytesData(Result), Count, BCRYPT_USE_SYSTEM_PREFERRED_RNG), Tr('crypto.op.random'));
 end;
 
 // Eine vorzeichenlose Integer-Eigenschaft von einem Windows-CNG-Handle lesen.
@@ -268,7 +268,7 @@ begin
   Result := 0;
   CheckStatus(
     BCryptGetProperty(Handle, PWideChar(PropertyName), PByte(@Result), SizeOf(Result), ResultSize, 0),
-    'Crypto-Eigenschaft lesen');
+    Tr('crypto.op.readProperty'));
 end;
 
 // Eine Zeichenketten-Eigenschaft an einem Windows-CNG-Handle setzen.
@@ -276,7 +276,7 @@ procedure SetStringProperty(const Handle: BCRYPT_HANDLE; const PropertyName, Val
 begin
   CheckStatus(
     BCryptSetProperty(Handle, PWideChar(PropertyName), PByte(PWideChar(Value)), (Length(Value) + 1) * SizeOf(WideChar), 0),
-    'Crypto-Eigenschaft setzen');
+    Tr('crypto.op.setProperty'));
 end;
 
 // Leitet mit PBKDF2-HMAC-SHA256 Schlüsselmaterial aus dem UTF-8-Passwort und zufälligem Salt ab.
@@ -289,7 +289,7 @@ begin
   Alg := nil;
   SetLength(Result, DerivedKeySize);
   PasswordBytes := TEncoding.UTF8.GetBytes(Password);
-  CheckStatus(BCryptOpenAlgorithmProvider(Alg, PWideChar(BCRYPT_SHA256_ALGORITHM), nil, BCRYPT_ALG_HANDLE_HMAC_FLAG), 'PBKDF2 vorbereiten');
+  CheckStatus(BCryptOpenAlgorithmProvider(Alg, PWideChar(BCRYPT_SHA256_ALGORITHM), nil, BCRYPT_ALG_HANDLE_HMAC_FLAG), Tr('crypto.op.pbkdf2'));
   try
     CheckStatus(
       BCryptDeriveKeyPBKDF2(
@@ -299,7 +299,7 @@ begin
         Pbkdf2Iterations,
         BytesData(Result), Length(Result),
         0),
-      'Schlüssel ableiten');
+      Tr('crypto.op.derive'));
   finally
     BCryptCloseAlgorithmProvider(Alg, 0);
   end;
@@ -309,7 +309,7 @@ end;
 function SliceBytes(const Source: TBytes; const Offset, Count: Integer): TBytes;
 begin
   if (Offset < 0) or (Count < 0) or (Offset + Count > Length(Source)) then
-    raise Exception.Create('Interner Crypto-Fehler: ungültiger Bytebereich.');
+    raise Exception.Create(Tr('crypto.byteRange'));
   SetLength(Result, Count);
   if Count > 0 then
     Move(Source[Offset], Result[0], Count);
@@ -325,28 +325,28 @@ var
 begin
   Alg := nil;
   Key := nil;
-  CheckStatus(BCryptOpenAlgorithmProvider(Alg, PWideChar(BCRYPT_AES_ALGORITHM), nil, 0), 'AES vorbereiten');
+  CheckStatus(BCryptOpenAlgorithmProvider(Alg, PWideChar(BCRYPT_AES_ALGORITHM), nil, 0), Tr('crypto.op.aesPrepare'));
   try
     SetStringProperty(Alg, BCRYPT_CHAINING_MODE, BCRYPT_CHAIN_MODE_CBC);
     ObjectLength := GetUInt32Property(Alg, BCRYPT_OBJECT_LENGTH);
     SetLength(KeyObject, ObjectLength);
     CheckStatus(
       BCryptGenerateSymmetricKey(Alg, Key, BytesData(KeyObject), Length(KeyObject), ConstBytesData(AesKey), Length(AesKey), 0),
-      'AES-Schlüssel erzeugen');
+      Tr('crypto.op.aesKey'));
     try
       WorkIv := Copy(Iv, 0, Length(Iv));
       ResultSize := 0;
       if Encrypt then
-        CheckStatus(BCryptEncrypt(Key, ConstBytesData(Input), Length(Input), nil, BytesData(WorkIv), Length(WorkIv), nil, 0, ResultSize, BCRYPT_BLOCK_PADDING), 'AES-Ausgabegröße ermitteln')
+        CheckStatus(BCryptEncrypt(Key, ConstBytesData(Input), Length(Input), nil, BytesData(WorkIv), Length(WorkIv), nil, 0, ResultSize, BCRYPT_BLOCK_PADDING), Tr('crypto.op.aesSize'))
       else
-        CheckStatus(BCryptDecrypt(Key, ConstBytesData(Input), Length(Input), nil, BytesData(WorkIv), Length(WorkIv), nil, 0, ResultSize, BCRYPT_BLOCK_PADDING), 'AES-Ausgabegröße ermitteln');
+        CheckStatus(BCryptDecrypt(Key, ConstBytesData(Input), Length(Input), nil, BytesData(WorkIv), Length(WorkIv), nil, 0, ResultSize, BCRYPT_BLOCK_PADDING), Tr('crypto.op.aesSize'));
 
       SetLength(Result, ResultSize);
       WorkIv := Copy(Iv, 0, Length(Iv));
       if Encrypt then
-        CheckStatus(BCryptEncrypt(Key, ConstBytesData(Input), Length(Input), nil, BytesData(WorkIv), Length(WorkIv), BytesData(Result), Length(Result), ResultSize, BCRYPT_BLOCK_PADDING), 'AES verschlüsseln')
+        CheckStatus(BCryptEncrypt(Key, ConstBytesData(Input), Length(Input), nil, BytesData(WorkIv), Length(WorkIv), BytesData(Result), Length(Result), ResultSize, BCRYPT_BLOCK_PADDING), Tr('crypto.op.aesEncrypt'))
       else
-        CheckStatus(BCryptDecrypt(Key, ConstBytesData(Input), Length(Input), nil, BytesData(WorkIv), Length(WorkIv), BytesData(Result), Length(Result), ResultSize, BCRYPT_BLOCK_PADDING), 'AES entschlüsseln');
+        CheckStatus(BCryptDecrypt(Key, ConstBytesData(Input), Length(Input), nil, BytesData(WorkIv), Length(WorkIv), BytesData(Result), Length(Result), ResultSize, BCRYPT_BLOCK_PADDING), Tr('crypto.op.aesDecrypt'));
       SetLength(Result, ResultSize);
     finally
       BCryptDestroyKey(Key);
@@ -366,7 +366,7 @@ var
 begin
   Alg := nil;
   Hash := nil;
-  CheckStatus(BCryptOpenAlgorithmProvider(Alg, PWideChar(BCRYPT_SHA256_ALGORITHM), nil, BCRYPT_ALG_HANDLE_HMAC_FLAG), 'HMAC vorbereiten');
+  CheckStatus(BCryptOpenAlgorithmProvider(Alg, PWideChar(BCRYPT_SHA256_ALGORITHM), nil, BCRYPT_ALG_HANDLE_HMAC_FLAG), Tr('crypto.op.hmacPrepare'));
   try
     ObjectLength := GetUInt32Property(Alg, BCRYPT_OBJECT_LENGTH);
     HashLength := GetUInt32Property(Alg, BCRYPT_HASH_LENGTH);
@@ -374,11 +374,11 @@ begin
     SetLength(Result, HashLength);
     CheckStatus(
       BCryptCreateHash(Alg, Hash, BytesData(HashObject), Length(HashObject), ConstBytesData(HmacKey), Length(HmacKey), 0),
-      'HMAC erzeugen');
+      Tr('crypto.op.hmacCreate'));
     try
       if Length(Data) > 0 then
-        CheckStatus(BCryptHashData(Hash, ConstBytesData(Data), Length(Data), 0), 'HMAC Daten schreiben');
-      CheckStatus(BCryptFinishHash(Hash, BytesData(Result), Length(Result), 0), 'HMAC abschließen');
+        CheckStatus(BCryptHashData(Hash, ConstBytesData(Data), Length(Data), 0), Tr('crypto.op.hmacWrite'));
+      CheckStatus(BCryptFinishHash(Hash, BytesData(Result), Length(Result), 0), Tr('crypto.op.hmacFinish'));
     finally
       BCryptDestroyHash(Hash);
     end;
@@ -428,7 +428,7 @@ var
   Salt, Iv, Keys, AesKey, HmacKey, CipherText, AuthenticatedData, Hmac: TBytes;
 begin
   if Password = '' then
-    raise Exception.Create('Passwort darf nicht leer sein.');
+    raise Exception.Create(Tr('crypto.passwordEmpty'));
 
   Salt := RandomBytes(SaltSize);
   Iv := RandomBytes(IvSize);
@@ -452,21 +452,21 @@ var
   Version, Iterations, SaltLength, IvLength, CipherLength: ULONG;
 begin
   if Password = '' then
-    raise Exception.Create('Passwort darf nicht leer sein.');
+    raise Exception.Create(Tr('crypto.passwordEmpty'));
 
   Offset := 0;
   ExpectedMagic := TEncoding.ASCII.GetBytes(string(CryptoMagic));
   MagicBytes := ReadBytes(EncryptedBytes, Offset, Length(ExpectedMagic));
   if not SameBytesConstantTime(MagicBytes, ExpectedMagic) then
-    raise Exception.Create('Unbekanntes Crypto-Dateiformat.');
+    raise Exception.Create(Tr('crypto.unknownFormat'));
 
   Version := ReadUInt32(EncryptedBytes, Offset);
   if Version <> CryptoVersion then
-    raise Exception.Create('Nicht unterstützte Crypto-Version.');
+    raise Exception.Create(Tr('crypto.unsupportedVersion'));
 
   Iterations := ReadUInt32(EncryptedBytes, Offset);
   if Iterations <> Pbkdf2Iterations then
-    raise Exception.Create('Nicht unterstützte PBKDF2-Iterationenzahl.');
+    raise Exception.Create(Tr('crypto.unsupportedIterations'));
 
   SaltLength := ReadUInt32(EncryptedBytes, Offset);
   IvLength := ReadUInt32(EncryptedBytes, Offset);
@@ -476,14 +476,14 @@ begin
   if (SaltLength <> SaltSize) or (IvLength <> IvSize) or
      (CipherLength = 0) or (CipherLength mod IvSize <> 0) or
      (Int64(Offset) + SaltLength + IvLength + CipherLength + HmacKeySize <> Length(EncryptedBytes)) then
-    raise Exception.Create('Die verschlüsselte Datei enthält ungültige Längenangaben.');
+    raise Exception.Create(Tr('crypto.invalidLengths'));
   Salt := ReadBytes(EncryptedBytes, Offset, SaltLength);
   Iv := ReadBytes(EncryptedBytes, Offset, IvLength);
   CipherText := ReadBytes(EncryptedBytes, Offset, CipherLength);
   StoredHmac := ReadBytes(EncryptedBytes, Offset, 32);
 
   if Offset <> Length(EncryptedBytes) then
-    raise Exception.Create('Verschlüsselte Daten enthalten unerwartete Zusatzdaten.');
+    raise Exception.Create(Tr('crypto.extraData'));
 
   Keys := DeriveKeys(Password, Salt);
   AesKey := SliceBytes(Keys, 0, AesKeySize);
@@ -492,7 +492,7 @@ begin
   AuthenticatedData := BuildEncryptedPayload(Salt, Iv, CipherText, nil);
   CalculatedHmac := HmacSha256(AuthenticatedData, HmacKey);
   if not SameBytesConstantTime(StoredHmac, CalculatedHmac) then
-    raise Exception.Create('Passwort falsch oder verschlüsselte Daten wurden verändert.');
+    raise Exception.Create(Tr('crypto.wrongPassword'));
 
   // Keine Entschlüsselung unauthentifizierter Daten: Der HMAC wurde unmittelbar zuvor geprüft.
   Result := AesCrypt(CipherText, AesKey, Iv, False);

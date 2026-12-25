@@ -40,7 +40,7 @@ const
 
 function IsValidHost(const Value: string): Boolean;
 function NormalizeServerBackupFolder(const Value: string): string;
-procedure StartServerBackup(out ProcessHandle: THandle; out ResultPath: string;
+procedure StartServerBackup(out ProcessHandle: THandle; out ResultPath: string; out LogPath: string;
   const BackupFolder: string = ''; Action: TServerBackupAction = sbaCheckSpace;
   const LocalDownloadFolder: string = ''; const VersionTags: TArray<string> = nil);
 function ReadServerBackupResult(const ResultPath: string; ExitCode: DWORD;
@@ -51,7 +51,7 @@ implementation
 
 uses
   System.SysUtils, System.Classes, System.IOUtils, System.JSON, System.Generics.Collections,
-  Vcl.Forms, AppConfig, ExternPaperless, DockerComposeGenerator;
+  Vcl.Forms, AppConfig, AppLanguage, ExternPaperless, DockerComposeGenerator, ScriptMessages;
 
 // Quote a value as a PowerShell single-quoted literal.
 // Einen Wert als einfach zitiertes PowerShell-Literal maskieren.
@@ -124,7 +124,7 @@ begin
   if (Length(Result) < 2) or not Result.StartsWith('/') or HasControlChars(Result) or
      (Pos('//', Result) > 0) or (Pos('/./', DelimitedPath) > 0) or
      (Pos('/../', DelimitedPath) > 0) then
-    raise Exception.Create('Bitte einen absoluten Linux-Pfad für einen eigenen Backupordner eingeben.');
+    raise Exception.Create(Tr('server.folderAbsolute'));
 end;
 
 // Check the service inside its container, regardless of the published host port.
@@ -141,8 +141,35 @@ begin
   Lines.Add('}');
 end;
 
+const
+  // Language-independent last line of a finished server worker, followed by the backup path.
+  // Sprachunabhängige letzte Zeile eines fertigen Serverworkers, gefolgt vom Backuppfad.
+  ServerBackupCompleteMarker = 'PAPERLESS_BACKUP_COMPLETE:';
+  ServerRestoreCompleteMarker = 'PAPERLESS_RESTORE_COMPLETE:';
+  // Last line written by the workers of older program versions.
+  // Letzte Zeile der Worker älterer Programmversionen.
+  LegacyBackupCompleteText = 'Backup abgeschlossen: ';
+  LegacyRestoreCompleteText = 'Wiederherstellung abgeschlossen: ';
+
 {$I ServerBackupWorker.inc}
 {$I ServerRestoreWorker.inc}
+
+// Read the completion marker and keep it out of the messages shown to the user.
+// A container started by an older program version reports completion with a German line instead.
+// Die Abschlussmarkierung lesen und aus den angezeigten Meldungen heraushalten.
+// Ein von einer älteren Programmversion gestarteter Container meldet den Abschluss stattdessen mit einer deutschen Zeile.
+procedure AddWorkerCompletion(const Lines: TStringList; const Marker, LegacyText: string);
+begin
+  Lines.Add('   $completedPath=''''');
+  Lines.Add('   if($log.Count -gt 0){');
+  Lines.Add('    if($log[-1].StartsWith(' + PsLiteral(Marker) + ',[StringComparison]::Ordinal)){');
+  Lines.Add('     $completedPath=$log[-1].Substring(' + IntToStr(Length(Marker)) + ')');
+  Lines.Add('     $log=@($log | Select-Object -First ($log.Count-1))');
+  Lines.Add('    }elseif($log[-1].StartsWith(' + PsLiteral(LegacyText) + ',[StringComparison]::Ordinal)){');
+  Lines.Add('     $completedPath=$log[-1].Substring(' + IntToStr(Length(LegacyText)) + ')');
+  Lines.Add('    }');
+  Lines.Add('   }');
+end;
 
 // Queue worker messages in order. Other operations still publish their latest status.
 // Worker-Meldungen der Reihe nach ablegen. Andere Vorgänge geben ihren letzten Stand aus.
@@ -204,66 +231,67 @@ begin
   Lines.Add('$profileBytes=[Text.Encoding]::UTF8.GetBytes($composeFile+[char]10+$project+[char]10+$backupTarget+[char]10)');
   Lines.Add('$sha=[Security.Cryptography.SHA256]::Create()');
   Lines.Add('try{$profile=([BitConverter]::ToString($sha.ComputeHash($profileBytes))).Replace(''-'','''').ToLowerInvariant()}finally{$sha.Dispose()}');
-  Lines.Add('$step=''Status des Backupcontainers abfragen''');
+  Lines.Add('$step=' + PsMsg('script.msg.backupStatusQuery'));
   Lines.Add('try {');
   Lines.Add(' if($launchBackup){');
-  Lines.Add('  $step=''Backupcontainer auf dem Server vorbereiten und starten''');
-  Lines.Add('  SetProgress ''Backupcontainer wird vorbereitet ...''');
+  Lines.Add('  $step=' + PsMsg('script.msg.backupPrepareStart'));
+  Lines.Add('  SetProgress ' + PsMsg('script.msg.backupPreparing'));
   Lines.Add('  $lineFeed=[string][char]10');
   Lines.Add('  $prelude=@((''compose=''+(ShArg $composeFile)),(''project=''+(ShArg $project)),(''target=''+(ShArg $backupTarget)),(''job=''+(ShArg $job)),(''run=''+(ShArg $runId)),(''prefix=''+(ShArg $formatPrefix))) -join $lineFeed');
   Lines.Add('  $launchBytes=[Text.Encoding]::UTF8.GetBytes($prelude+$lineFeed+$launcher)');
   Lines.Add('  $launchResult=(Text (Ssh ''sh -s'' $launchBytes 900000)).Trim()');
   Lines.Add('  if($launchResult.StartsWith(''ERROR: '')){');
-  Lines.Add('   $title=''Server-Backup: Start fehlgeschlagen''');
-  Lines.Add('   $msg="Server: $serverHost`r`n$($launchResult.Substring(7))"');
+  Lines.Add('   $title=' + PsMsg('script.msg.backupStartFailed'));
+  Lines.Add('   $msg=(' + PsMsg('script.msg.serverIs', ['$serverHost']) + '+"`r`n"+$($launchResult.Substring(7)))');
   Lines.Add('  } elseif($launchResult -cmatch ''^OK: ([0-9a-f]{64})$''){$reference=$matches[1]}else{throw ''launch_result''}');
   Lines.Add(' }');
   Lines.Add(' if(-not $launchResult -or $launchResult.StartsWith(''OK: '')){');
-  Lines.Add('  $step=''Status des Backupcontainers abfragen''');
+  Lines.Add('  $step=' + PsMsg('script.msg.backupStatusQuery'));
   Lines.Add('  $fmt=''{{index .Config.Labels "de.computerralle.paperless.backup"}}:{{index .Config.Labels "de.computerralle.paperless.backup.profile"}}:{{.State.Status}}:{{.State.ExitCode}}:{{.Id}}''');
   Lines.Add('  $statusCmd=''ref=''+(ShArg $reference)+''; fmt=''+(ShArg $fmt)+''; unset DOCKER_HOST DOCKER_CONTEXT; local_docker() { docker --host unix:///var/run/docker.sock "$@"; }; if state=$(local_docker inspect --type=container --format "$fmt" "$ref" 2>/dev/null); then printf "%s\n" "$state"; case "$state" in pg18:''+$profile+'':*) id=$(printf "%s" "$state" | cut -d: -f5); local_docker logs "$id" 2>&1;; esac; elif local_docker info >/dev/null 2>&1; then printf "missing\n"; else exit 1; fi''');
   Lines.Add('  $failures=0');
   Lines.Add('  while([IO.File]::Exists($progressPath)){');
   Lines.Add('   try {$status=Remote $statusCmd;$failures=0} catch {');
-  Lines.Add('    $failures++;if($failures -ge 3){throw};SetProgress ''SSH unterbrochen. Verbindung wird erneut versucht ...'';Start-Sleep -Seconds 4;continue');
+  Lines.Add('    $failures++;if($failures -ge 3){throw};SetProgress ' + PsMsg('script.msg.sshInterrupted') + ';Start-Sleep -Seconds 4;continue');
   Lines.Add('   }');
   Lines.Add('   $rows=@($status.Trim() -split ''\r?\n'')');
   Lines.Add('   if($rows[0] -eq ''missing''){');
-  Lines.Add('    $title=''Kein Server-Backup gefunden.''');
-  Lines.Add('    $msg=''Auf diesem Server wurde kein Backupcontainer gefunden.''');
+  Lines.Add('    $title=' + PsMsg('script.msg.noServerBackup'));
+  Lines.Add('    $msg=' + PsMsg('script.msg.noBackupContainer'));
   Lines.Add('    break');
   Lines.Add('   }');
   Lines.Add('   $meta=[regex]::Match($rows[0],''^pg18:([0-9a-f]{64}):([a-z]+):(\d+):([0-9a-f]{64})$'')');
   Lines.Add('   if(-not $meta.Success -or $meta.Groups[1].Value -cne $profile){');
-  Lines.Add('    $title=''Kein Server-Backup für dieses Profil gefunden''');
-  Lines.Add('    $msg=''Der vorhandene Backupcontainer ist einem anderen oder älteren Serverprofil zugeordnet.''');
+  Lines.Add('    $title=' + PsMsg('script.msg.noBackupProfile'));
+  Lines.Add('    $msg=' + PsMsg('script.msg.backupOtherProfile'));
   Lines.Add('    break');
   Lines.Add('   }');
   Lines.Add('   $state=$meta.Groups[2].Value;$exitCode=[int]$meta.Groups[3].Value;$workerId=$meta.Groups[4].Value');
   Lines.Add('   $log=@($rows | Select-Object -Skip 1)');
+  AddWorkerCompletion(Lines, ServerBackupCompleteMarker, LegacyBackupCompleteText);
   Lines.Add('   $running=$state -in @(''running'',''restarting'',''paused'')');
   Lines.Add('   PublishWorkerProgress $workerId $log $running (-not $launchBackup)');
   Lines.Add('   if($running){');
-  Lines.Add('    if(-not $log.Count){SetProgress ''Server-Backup läuft ...''}');
+  Lines.Add('    if(-not $log.Count){SetProgress ' + PsMsg('script.msg.serverBackupRunning') + '}');
   Lines.Add('    Start-Sleep -Seconds 4');
   Lines.Add('    continue');
   Lines.Add('   }');
-  Lines.Add('   $title=''Server-Backup: Fehlgeschlagen''');
+  Lines.Add('   $title=' + PsMsg('script.msg.serverBackupFailed'));
   // Expose the backup path only when Docker confirms a successful exit and the worker logged publication.
   // Den Sicherungspfad erst bei erfolgreichem Docker-Exitcode und protokollierter Freigabe zurückgeben.
-  Lines.Add('   $backupCompleted=($state -eq ''exited'' -and $exitCode -eq 0 -and $log.Count -gt 0 -and $log[-1] -match ''^Backup abgeschlossen: '')');
+  Lines.Add('   $backupCompleted=($state -eq ''exited'' -and $exitCode -eq 0 -and $completedPath)');
   Lines.Add('   if($backupCompleted){');
-  Lines.Add('    $title=''Server-Backup: Abgeschlossen''');
-  Lines.Add('    $completedBackupFolder=$log[-1].Substring(''Backup abgeschlossen: ''.Length)');
+  Lines.Add('    $title=' + PsMsg('script.msg.serverBackupDone'));
+  Lines.Add('    $completedBackupFolder=$completedPath');
   Lines.Add('   }');
-  Lines.Add('   $msg="Server: $serverHost`r`nDocker-Status: $state (Exitcode $exitCode)"');
+  Lines.Add('   $msg=(' + PsMsg('script.msg.serverIs', ['$serverHost']) + '+"`r`n"+' + PsMsg('script.msg.dockerState', ['$state', '$exitCode']) + ')');
   Lines.Add('   if($log.Count){$msg+="`r`n`r`n"+(($log | Select-Object -Last 12) -join "`r`n")}');
   Lines.Add('   break');
   Lines.Add('  }');
   Lines.Add(' }');
   Lines.Add('} catch {');
-  Lines.Add(' $title=''Server-Backup: Status nicht verfügbar''');
-  Lines.Add(' $msg=(CheckFailure $step $_.Exception)+"`r`n`r`nEin bereits gestarteter Container kann weiterlaufen. Wählen Sie beim nächsten Aufruf Nein, um seinen Status abzurufen."');
+  Lines.Add(' $title=' + PsMsg('script.msg.backupStatusUnavailable'));
+  Lines.Add(' $msg=(CheckFailure $step $_.Exception)+("`r`n`r`n"+' + PsMsg('script.msg.backupMayContinue') + ')');
   Lines.Add('}');
 end;
 
@@ -276,7 +304,7 @@ begin
   Lines.Add('$job=''paperless-pg18-restore-job''');
   Lines.Add('$jobId=''''');
   Lines.Add('$answer=''''');
-  Lines.Add('$step=''Status der Server-Wiederherstellung abfragen''');
+  Lines.Add('$step=' + PsMsg('script.msg.restoreStatusQuery'));
   // Keep the same technical log for success, worker failure, and a lost status connection.
   // Technisches Protokoll bei Erfolg, Workerfehler und unterbrochener Statusverbindung ablegen.
   Lines.Add('function SaveRestoreLog([string]$backup,[string]$status,[string[]]$entries) {');
@@ -284,14 +312,14 @@ begin
   Lines.Add('    $logDir=[IO.Path]::Combine($runtimeDir,''Logs'')');
   Lines.Add('    [void][IO.Directory]::CreateDirectory($logDir)');
   Lines.Add('    $logPath=[IO.Path]::Combine($logDir,[IO.Path]::GetFileNameWithoutExtension($PSCommandPath)+''.log'')');
-  Lines.Add('    $logLines=@("Server: $serverHost","Backup: $backup","Status: $status","PowerShell-Skript: $PSCommandPath","")+$entries');
+  Lines.Add('    $logLines=@(' + PsMsg('script.msg.serverIs', ['$serverHost']) + ',' + PsMsg('script.log.backup', ['$backup']) + ',' + PsMsg('script.log.status', ['$status']) + ',' + PsMsg('script.msg.powershellScript', ['$PSCommandPath']) + ',"")+$entries');
   Lines.Add('    $logFile=[IO.File]::Open($logPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)');
   Lines.Add('    try {');
   Lines.Add('      $writer=[IO.StreamWriter]::new($logFile,[Text.Encoding]::UTF8)');
   Lines.Add('      try { foreach($entry in $logLines){$writer.WriteLine([string]$entry)} } finally {$writer.Dispose()}');
   Lines.Add('    } finally {$logFile.Dispose()}');
-  Lines.Add('    return ([Environment]::NewLine*2+"Logdatei: $logPath")');
-  Lines.Add('  } catch { return ([Environment]::NewLine*2+"Die Logdatei konnte nicht gespeichert werden.") }');
+  Lines.Add('    return ([Environment]::NewLine*2+' + PsMsg('script.msg.logFile', ['$logPath']) + ')');
+  Lines.Add('  } catch { return ([Environment]::NewLine*2+' + PsMsg('script.msg.logNotSaved') + ') }');
   Lines.Add('}');
   Lines.Add('try {');
   Lines.Add(' $lf=[string][char]10');
@@ -305,15 +333,15 @@ begin
     Lines.Add(' $run = ' + PsLiteral(RunId));
     Lines.Add(' $prefix = ' + PsLiteral(ComposeProjectName));
     Lines.Add(' $launcher = ' + PsLiteral(ServerRestoreLaunchScript));
-    Lines.Add(' $step=''Wiederherstellungscontainer vorbereiten und starten''');
+    Lines.Add(' $step=' + PsMsg('script.msg.restorePrepareStart'));
     Lines.Add(' SetProgress $step');
     Lines.Add(' $prelude=@((''compose=''+(ShArg $composeFile)),(''project=''+(ShArg $project)),(''target=''+(ShArg $target)),(''selected=''+(ShArg $selected)),(''job=''+(ShArg $job)),(''run=''+(ShArg $run)),(''prefix=''+(ShArg $prefix))) -join $lf');
     Lines.Add(' $launchBytes=[Text.Encoding]::UTF8.GetBytes($prelude+$lf+$launcher)');
     Lines.Add(' $answer=(Text (Ssh ''sh -s'' $launchBytes 900000)).Trim()');
     Lines.Add(' if($answer.StartsWith(''ERROR: '')){');
-    Lines.Add('  $title=''Server-Wiederherstellung: Start fehlgeschlagen''');
-    Lines.Add('  $msg="Server: $serverHost"+[Environment]::NewLine+$answer.Substring(7)');
-  Lines.Add('  $msg+=SaveRestoreLog $selected ''Start fehlgeschlagen'' @($answer.Substring(7))');
+    Lines.Add('  $title=' + PsMsg('script.msg.restoreStartFailed'));
+    Lines.Add('  $msg=' + PsMsg('script.msg.serverIs', ['$serverHost']) + '+[Environment]::NewLine+$answer.Substring(7)');
+  Lines.Add('  $msg+=SaveRestoreLog $selected ' + PsMsg('script.msg.startFailed') + ' @($answer.Substring(7))');
     Lines.Add(' } elseif($answer -cmatch ''^OK: ([0-9a-f]{64})$''){');
     Lines.Add('  $jobId=$matches[1]');
     Lines.Add(' } else {throw ''launch_result''}');
@@ -321,57 +349,57 @@ begin
   // A started job is addressed by container ID. A status query also checks the saved Compose profile.
   // Einen gestarteten Auftrag über die Container-ID ansprechen. Bei der Statusabfrage auch das gespeicherte Compose-Profil prüfen.
   Lines.Add(' if(-not $answer -or $jobId){');
-  Lines.Add('  $step=''Status der Server-Wiederherstellung abfragen''');
+  Lines.Add('  $step=' + PsMsg('script.msg.restoreStatusQuery'));
   Lines.Add('  $reference=$job;if($jobId){$reference=$jobId}');
   Lines.Add('  $fmt=''{{index .Config.Labels "de.computerralle.paperless.restore"}}:{{index .Config.Labels "de.computerralle.paperless.restore.profile"}}:{{.State.Status}}:{{.State.ExitCode}}:{{.Id}}''');
   Lines.Add('  $failures=0');
   Lines.Add('  while([IO.File]::Exists($progressPath)){');
   Lines.Add('   $cmd=''ref=''+(ShArg $reference)+''; fmt=''+(ShArg $fmt)+''; unset DOCKER_HOST DOCKER_CONTEXT; local_docker() { docker --host unix:///var/run/docker.sock "$@"; }; if state=$(local_docker inspect --type=container --format "$fmt" "$ref" 2>/dev/null); then printf "%s\n" "$state"; case "$state" in pg18:''+$profile+'':*) id=$(printf "%s" "$state" | cut -d: -f5); local_docker logs "$id" 2>&1;; esac; elif local_docker info >/dev/null 2>&1; then printf "missing\n"; else exit 1; fi''');
   Lines.Add('   try {$status=Remote $cmd;$failures=0} catch {');
-  Lines.Add('    $failures++;if($failures -ge 3){throw};SetProgress ''SSH unterbrochen. Verbindung wird erneut versucht ...'';Start-Sleep -Seconds 4;continue');
+  Lines.Add('    $failures++;if($failures -ge 3){throw};SetProgress ' + PsMsg('script.msg.sshInterrupted') + ';Start-Sleep -Seconds 4;continue');
   Lines.Add('   }');
   Lines.Add('   $rows=@($status.Trim() -split ''\r?\n'')');
   Lines.Add('   if($rows[0] -eq ''missing''){');
-  Lines.Add('    $title=''Keine Server-Wiederherstellung gefunden''');
-  Lines.Add('    $msg=''Der Wiederherstellungscontainer wurde auf dem Server nicht gefunden.''');
+  Lines.Add('    $title=' + PsMsg('script.msg.noServerRestore'));
+  Lines.Add('    $msg=' + PsMsg('script.msg.noRestoreContainer'));
   Lines.Add('    break');
   Lines.Add('   }');
   Lines.Add('   $meta=[regex]::Match($rows[0],''^pg18:([0-9a-f]{64}):([a-z]+):(\d+):([0-9a-f]{64})$'')');
   Lines.Add('   if(-not $meta.Success -or $meta.Groups[1].Value -cne $profile){');
-  Lines.Add('    $title=''Keine Server-Wiederherstellung für dieses Compose-Profil gefunden''');
-  Lines.Add('    $msg="Server: $serverHost"+[Environment]::NewLine+''Der vorhandene Container gehört nicht zum gespeicherten Compose-Profil.''');
+  Lines.Add('    $title=' + PsMsg('script.msg.noRestoreProfile'));
+  Lines.Add('    $msg=' + PsMsg('script.msg.serverIs', ['$serverHost']) + '+[Environment]::NewLine+' + PsMsg('script.msg.restoreOtherProfile'));
   Lines.Add('    break');
   Lines.Add('   }');
   Lines.Add('   $state=$meta.Groups[2].Value;$workerExitCode=[int]$meta.Groups[3].Value;$reference=$meta.Groups[4].Value');
   Lines.Add('   $log=@($rows | Select-Object -Skip 1)');
+  AddWorkerCompletion(Lines, ServerRestoreCompleteMarker, LegacyRestoreCompleteText);
   Lines.Add('   $running=$state -in @(''running'',''restarting'',''paused'')');
   Lines.Add('   PublishWorkerProgress $reference $log $running (-not $jobId)');
   Lines.Add('   if($running){');
-  Lines.Add('    if(-not $log.Count){SetProgress ''Server-Wiederherstellung läuft ...''}');
+  Lines.Add('    if(-not $log.Count){SetProgress ' + PsMsg('script.msg.serverRestoreRunning') + '}');
   Lines.Add('    Start-Sleep -Seconds 4');
   Lines.Add('    continue');
   Lines.Add('   }');
-  // Require both Docker exit code 0 and the worker's final completion message.
-  // Docker-Exitcode 0 und die abschließende Erfolgsmeldung des Workers voraussetzen.
-  Lines.Add('   $successMarker=''Wiederherstellung abgeschlossen: ''');
-  Lines.Add('   $backupCompleted=($state -eq ''exited'' -and $workerExitCode -eq 0 -and $log.Count -gt 0 -and $log[-1].StartsWith($successMarker))');
+  // Require both Docker exit code 0 and the worker's completion marker.
+  // Docker-Exitcode 0 und die Abschlussmarkierung des Workers voraussetzen.
+  Lines.Add('   $backupCompleted=($state -eq ''exited'' -and $workerExitCode -eq 0 -and $completedPath)');
   Lines.Add('   if($backupCompleted){');
-  Lines.Add('    $title=''Wiederherstellung erfolgreich''');
-  Lines.Add('    $restoredFolder=$log[-1].Substring($successMarker.Length)');
-  Lines.Add('    $msg="Das Backup wurde erfolgreich wiederhergestellt. Paperless antwortet."');
+  Lines.Add('    $title=' + PsMsg('script.msg.restoreSuccess'));
+  Lines.Add('    $restoredFolder=$completedPath');
+  Lines.Add('    $msg=' + PsMsg('script.msg.restoreSuccessText'));
   Lines.Add('   }else{');
-  Lines.Add('    $title=''Server-Wiederherstellung: Fehlgeschlagen''');
-  Lines.Add('    $msg="Server: $serverHost"+[Environment]::NewLine+"Docker-Status: $state (Exitcode $workerExitCode)"');
+  Lines.Add('    $title=' + PsMsg('script.msg.serverRestoreFailed'));
+  Lines.Add('    $msg=' + PsMsg('script.msg.serverIs', ['$serverHost']) + '+[Environment]::NewLine+' + PsMsg('script.msg.dockerState', ['$state', '$workerExitCode']));
   Lines.Add('    if($log.Count){$msg+=[Environment]::NewLine+[Environment]::NewLine+(($log | Select-Object -Last 12) -join [Environment]::NewLine)}');
   Lines.Add('    $restoredFolder=$selected');
   Lines.Add('   }');
-  Lines.Add('   $msg+=SaveRestoreLog $restoredFolder "Docker: $state (Exitcode $workerExitCode)" $log');
+  Lines.Add('   $msg+=SaveRestoreLog $restoredFolder ' + PsMsg('script.msg.dockerExit', ['$state', '$workerExitCode']) + ' $log');
   Lines.Add('   break');
   Lines.Add('  }');
   Lines.Add(' }');
   Lines.Add('} catch {');
-  Lines.Add(' $title=''Server-Wiederherstellung: Status nicht verfügbar''');
-  Lines.Add(' $msg=(CheckFailure $step $_.Exception)+[Environment]::NewLine+[Environment]::NewLine+''Ein bereits gestarteter Container kann weiterlaufen. Rufen Sie den Status über „Backup wiederherstellen“ erneut ab.''');
+  Lines.Add(' $title=' + PsMsg('script.msg.restoreStatusUnavailable'));
+  Lines.Add(' $msg=(CheckFailure $step $_.Exception)+[Environment]::NewLine+[Environment]::NewLine+' + PsMsg('script.msg.restoreMayContinue'));
   Lines.Add(' $msg+=SaveRestoreLog $selected (CheckFailure $step $_.Exception) $log');
   Lines.Add('}');
 end;
@@ -394,10 +422,10 @@ begin
   AddServerProgress(Lines);
   AddRequiredServerBackupFiles(Lines);
   Lines.Add('$listFolder = ' + PsLiteral(TargetFolder));
-  Lines.Add(' $title=''Server-Backups: Prüfung fehlgeschlagen''');
-  Lines.Add(' $step=''Gespeicherten Backupordner auf dem Server prüfen''');
+  Lines.Add(' $title=' + PsMsg('script.msg.listFailed'));
+  Lines.Add(' $step=' + PsMsg('script.msg.listCheckFolder'));
   Lines.Add(' try {');
-  Lines.Add('  SetProgress ''Server-Backupordner wird geprüft ...''');
+  Lines.Add('  SetProgress ' + PsMsg('script.msg.listChecking'));
   Lines.Add('  $pattern=''./[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9]-[0-9][0-9]-[0-9][0-9]''');
   // Return canonical server paths separately from the dialog message.
   // Kanonische Serverpfade getrennt vom Meldungstext zurückgeben.
@@ -413,17 +441,17 @@ begin
   Lines.Add('  if($canonicalFolder -notmatch ''^/[^\x00-\x1f]+$''){throw ''backup_list_path''}');
   Lines.Add('  $entries=@($rows | Select-Object -Skip 1 | Where-Object {$_ -match ''^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}$''} | Sort-Object -Descending)');
   Lines.Add('  $availableBackupFolders=@($entries | ForEach-Object {$canonicalFolder+''/''+$_})');
-  Lines.Add('  $title=''Verfügbare Server-Backups''');
-  Lines.Add('  $msg="Server: $serverHost`r`nBackupordner: $listFolder"');
+  Lines.Add('  $title=' + PsMsg('script.msg.listTitle'));
+  Lines.Add('  $msg=(' + PsMsg('script.msg.serverIs', ['$serverHost']) + '+"`r`n"+' + PsMsg('script.msg.backupFolderIs', ['$listFolder']) + ')');
   Lines.Add('  if($entries.Count -eq 0){');
-  Lines.Add('   $msg+="`r`n`r`nIn diesem Ordner sind keine vollständigen, lesbaren Server-Backups verfügbar."');
+  Lines.Add('   $msg+=("`r`n`r`n"+' + PsMsg('script.msg.listEmpty') + ')');
   Lines.Add('  } else {');
-  Lines.Add('   $msg+="`r`n`r`nVerfügbare Backups: $($entries.Count)"');
+  Lines.Add('   $msg+=("`r`n`r`n"+' + PsMsg('script.msg.listCount', ['$($entries.Count)']) + ')');
   Lines.Add('  }');
   Lines.Add('  $backupCompleted=$true');
   Lines.Add(' } catch {');
-  Lines.Add('  $msg="Server: $serverHost`r`nBackupordner: $listFolder`r`n`r`n"');
-  Lines.Add('  if($_.Exception.Message -eq ''ssh_exit_72''){ $msg+=''Der Backupordner ist auf dem Server nicht vorhanden oder nicht lesbar.'' }');
+  Lines.Add('  $msg=(' + PsMsg('script.msg.serverIs', ['$serverHost']) + '+"`r`n"+' + PsMsg('script.msg.backupFolderIs', ['$listFolder']) + '+"`r`n`r`n")');
+  Lines.Add('  if($_.Exception.Message -eq ''ssh_exit_72''){ $msg+=' + PsMsg('script.msg.folderUnreadable') + ' }');
   Lines.Add('  elseif($_.Exception.Message -eq ''transfer_cancelled''){ SetTransferCancelled }');
   Lines.Add('  else { $msg+=CheckFailure $step $_.Exception }');
   Lines.Add(' }');
@@ -464,11 +492,11 @@ begin
   Lines.Add('$optionalFiles = @(' + PsLiteral(ComposeProjectName + '_db_data_18.tar.gz') + ',' +
     PsLiteral(PaperlessSecretKeyFileName) + ',' + PsLiteral(ImageVersionsFileName) + ',' +
     PsLiteral(EmailEnvEncryptedFileName) + ')');
-  Lines.Add(' $title=''Server-Backup: Download fehlgeschlagen''');
-  Lines.Add(' $step=''Backupordner auf dem Server prüfen''');
+  Lines.Add(' $title=' + PsMsg('script.msg.downloadFailed'));
+  Lines.Add(' $step=' + PsMsg('script.msg.checkServerFolder'));
   Lines.Add(' $staging=$null');
   Lines.Add(' try {');
-  Lines.Add('  SetProgress ''Dateiliste des Server-Backups wird geprüft ...''');
+  Lines.Add('  SetProgress ' + PsMsg('script.msg.checkFileList'));
   Lines.Add('  $folderName=$downloadSource.Substring($downloadSource.LastIndexOf(''/'')+1)');
   Lines.Add('  if($folderName -notmatch ''^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}$''){throw ''backup_folder''}');
   Lines.Add('  $final=[IO.Path]::Combine($downloadParent,$folderName)');
@@ -484,7 +512,7 @@ begin
   Lines.Add('   $hashes[$parts[0]]=$parts[2]');
   Lines.Add('  }');
   Lines.Add('  foreach($name in $required){if(-not $sizes.ContainsKey($name) -or $sizes[$name] -le 0){throw ''manifest''}}');
-  Lines.Add('  $step=''Windows-Zielordner vorbereiten''');
+  Lines.Add('  $step=' + PsMsg('script.msg.prepareWindowsFolder'));
   Lines.Add('  if(-not [IO.Directory]::Exists($downloadParent)){throw ''download_parent''}');
   Lines.Add('  if(Test-Path -LiteralPath $final){throw ''download_exists''}');
   Lines.Add('  $candidate=[IO.Path]::Combine($downloadParent,''.paperless-download-''+$runId+''.partial'')');
@@ -497,29 +525,29 @@ begin
   Lines.Add('   if(-not $sizes.ContainsKey($name)){continue}');
   Lines.Add('   if(-not [IO.File]::Exists($progressPath)){throw ''download_cancelled''}');
   Lines.Add('   $index++');
-  Lines.Add('   $step="Datei $index/$($sizes.Count) herunterladen: $name"');
+  Lines.Add('   $step=' + PsMsg('script.msg.downloadFile', ['"$index/$($sizes.Count)"', '$name']));
   Lines.Add('   SetProgress $step');
   Lines.Add('   $remoteFile=$downloadSource+''/''+$name');
   Lines.Add('   $quoted=ShArg $remoteFile');
   Lines.Add('   $destination=[IO.Path]::Combine($staging,$name)');
   Lines.Add('   Ssh (''test -f ''+$quoted+'' && test ! -L ''+$quoted+'' && cat -- ''+$quoted) $null -1 $destination ([long]$sizes[$name])');
-  Lines.Add('   $step="SHA-256 von $name prüfen"; SetProgress $step');
+  Lines.Add('   $step=' + PsMsg('script.msg.checkSha', ['$name']) + '; SetProgress $step');
   Lines.Add('   if((GetTransferHash $destination) -cne $hashes[$name]){throw ''download_hash''}');
   Lines.Add('  }');
-  Lines.Add('  $step=''Vollständigen Backupordner freigeben''');
+  Lines.Add('  $step=' + PsMsg('script.msg.publishFolder'));
   Lines.Add('  if(-not [IO.File]::Exists($progressPath)){throw ''download_cancelled''}');
   // A directory move publishes the complete transfer and refuses an existing final directory.
   // Den vollständigen Download per Verzeichnisverschiebung freigeben und ein vorhandenes Ziel ablehnen.
   Lines.Add('  [IO.Directory]::Move($staging,$final)');
   Lines.Add('  $staging=$null');
   Lines.Add('  $backupCompleted=$true');
-  Lines.Add('  $title=''Server-Backup: Download abgeschlossen''');
-  Lines.Add('  $msg="Das Backup wurde auf diesen Windows-Computer heruntergeladen.`r`n`r`nZielordner: $final"');
+  Lines.Add('  $title=' + PsMsg('script.msg.downloadDone'));
+  Lines.Add('  $msg=(' + PsMsg('script.msg.downloadDoneText') + '+"`r`n`r`n"+' + PsMsg('script.msg.targetFolderIs', ['$final']) + ')');
   Lines.Add(' } catch {');
   Lines.Add('  if($_.Exception.Message -in @(''download_cancelled'',''transfer_cancelled'')){ SetTransferCancelled }');
-  Lines.Add('  elseif($_.Exception.Message -eq ''download_exists''){ $msg="Der Zielordner ist bereits vorhanden:`r`n$final" }');
-  Lines.Add('  elseif($_.Exception.Message -eq ''download_length''){ $msg="$step`r`nDie Dateigröße stimmt nicht mit der Angabe des Servers überein." }');
-  Lines.Add('  elseif($_.Exception.Message -eq ''download_hash''){ $msg="$step`r`nDie Prüfsumme stimmt nicht mit der Angabe des Servers überein." }');
+  Lines.Add('  elseif($_.Exception.Message -eq ''download_exists''){ $msg=(' + PsMsg('script.msg.downloadExists') + '+"`r`n"+$final) }');
+  Lines.Add('  elseif($_.Exception.Message -eq ''download_length''){ $msg=($step+"`r`n"+' + PsMsg('script.msg.sizeMismatchServer') + ') }');
+  Lines.Add('  elseif($_.Exception.Message -eq ''download_hash''){ $msg=($step+"`r`n"+' + PsMsg('script.msg.hashMismatchServer') + ') }');
   Lines.Add('  else { $msg=CheckFailure $step $_.Exception }');
   // Clean only the known files inside this run's staging directory if publication did not occur.
   // Bei fehlender Freigabe nur die bekannten Dateien im Zwischenordner dieses Laufs entfernen.
@@ -529,7 +557,7 @@ begin
   Lines.Add('    if(([IO.File]::GetAttributes($staging) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw ''download_staging''}');
   Lines.Add('    foreach($name in $names){[IO.File]::Delete([IO.Path]::Combine($staging,$name))}');
   Lines.Add('    [IO.Directory]::Delete($staging,$false)');
-  Lines.Add('   } catch { if($transferCancelled){$transferCancelled=$false;$title=''Abgebrochen: Bereinigung unvollständig''}; $msg+="`r`n`r`nUnvollständige Dateien liegen in: $staging" }');
+  Lines.Add('   } catch { if($transferCancelled){$transferCancelled=$false;$title=' + PsMsg('script.msg.cleanupIncomplete') + '}; $msg+=("`r`n`r`n"+' + PsMsg('script.msg.incompleteLocal', ['$staging']) + ') }');
   Lines.Add('  }');
   Lines.Add(' }');
 end;
@@ -546,11 +574,11 @@ begin
   Lines.Add('$uploadSource = ' + PsLiteral(LocalFolder));
   Lines.Add('$uploadParent = ' + PsLiteral(TargetFolder));
   Lines.Add('$runId = ' + PsLiteral(RunId));
-  Lines.Add(' $title=''Backup zum Server senden: fehlgeschlagen''');
-  Lines.Add(' $step=''Lokalen Backupordner prüfen''');
+  Lines.Add(' $title=' + PsMsg('script.msg.uploadFailed'));
+  Lines.Add(' $step=' + PsMsg('script.msg.checkLocalFolder'));
   Lines.Add(' $staging=$null');
   Lines.Add(' try {');
-  Lines.Add('  SetProgress ''Dateien des lokalen Backups werden geprüft ...''');
+  Lines.Add('  SetProgress ' + PsMsg('script.msg.checkLocalFiles'));
   Lines.Add('  $directory=[IO.DirectoryInfo]::new($uploadSource)');
   Lines.Add('  $folderName=$directory.Name');
   Lines.Add('  if($folderName -notmatch ''^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}$''){throw ''upload_folder_name''}');
@@ -566,7 +594,7 @@ begin
   Lines.Add('  }');
   Lines.Add('  $requiredBytes=$total+1MB');
   Lines.Add('  if(-not [IO.File]::Exists($progressPath)){throw ''upload_cancelled''}');
-  Lines.Add('  $step=''Server-Backupordner vorbereiten und freien Speicher prüfen''');
+  Lines.Add('  $step=' + PsMsg('script.msg.prepareServerSpace'));
   Lines.Add('  SetProgress $step');
   // Create a missing destination with private permissions, then check the actual upload filesystem.
   // Einen fehlenden Zielordner mit privaten Rechten anlegen und das tatsächliche Zieldateisystem prüfen.
@@ -580,7 +608,7 @@ begin
   Lines.Add('  $free=ReadFreeBytes (($rows | Select-Object -Skip 1) -join "`n")');
   Lines.Add('  if($free -lt $requiredBytes){throw ''upload_space''}');
   Lines.Add('  if(-not [IO.File]::Exists($progressPath)){throw ''upload_cancelled''}');
-  Lines.Add('  $step=''Server-Zielordner vorbereiten''');
+  Lines.Add('  $step=' + PsMsg('script.msg.prepareServerTarget'));
   Lines.Add('  $final=$parent+''/''+$folderName');
   Lines.Add('  $candidate=$parent+''/.paperless-upload-''+$runId+''.partial''');
   Lines.Add('  $finalArg=ShArg $final');
@@ -591,7 +619,7 @@ begin
   Lines.Add('  foreach($file in $files){');
   Lines.Add('   if(-not [IO.File]::Exists($progressPath)){throw ''upload_cancelled''}');
   Lines.Add('   $index++');
-  Lines.Add('   $step="Datei $index/$($files.Count) senden: $($file.Name)"');
+  Lines.Add('   $step=' + PsMsg('script.msg.uploadFile', ['"$index/$($files.Count)"', '$file.Name']));
   Lines.Add('   SetProgress $step');
   Lines.Add('   $destination=ShArg ($staging+''/''+$file.Name)');
   Lines.Add('   $expected=([long]$file.Length).ToString([Globalization.CultureInfo]::InvariantCulture)');
@@ -600,28 +628,28 @@ begin
   Lines.Add('   $null=Ssh $send $null 86400000 '''' ([long]$file.Length) $file.FullName');
   Lines.Add('  }');
   Lines.Add('  if(-not [IO.File]::Exists($progressPath)){throw ''upload_cancelled''}');
-  Lines.Add('  $step=''Vollständigen Backupordner auf dem Server freigeben''');
+  Lines.Add('  $step=' + PsMsg('script.msg.publishServerFolder'));
   Lines.Add('  $publish=''test -d ''+$stageArg+'' && test ! -L ''+$stageArg+'' || exit 75; mv -T -n -- ''+$stageArg+'' ''+$finalArg+'' || exit 75; if [ -e ''+$stageArg+'' ] || [ -L ''+$stageArg+'' ]; then exit 74; fi''');
   Lines.Add('  $null=Remote $publish');
   Lines.Add('  $staging=$null');
   Lines.Add('  $backupCompleted=$true');
-  Lines.Add('  $title=''Backup zum Server senden: abgeschlossen''');
-  Lines.Add('  $msg="Das Backup wurde auf den Server kopiert.`r`n`r`nServer: $serverHost`r`nZielordner: $final"');
+  Lines.Add('  $title=' + PsMsg('script.msg.uploadDone'));
+  Lines.Add('  $msg=(' + PsMsg('script.msg.uploadDoneText') + '+"`r`n`r`n"+' + PsMsg('script.msg.serverIs', ['$serverHost']) + '+"`r`n"+' + PsMsg('script.msg.targetFolderIs', ['$final']) + ')');
   Lines.Add(' } catch {');
   Lines.Add('  $errorCode=$_.Exception.Message');
   Lines.Add('  if($errorCode -in @(''upload_cancelled'',''transfer_cancelled'')){ SetTransferCancelled }');
   Lines.Add('  elseif($errorCode -eq ''upload_space''){');
   Lines.Add('   $neededText=([double]($requiredBytes/1GB)).ToString(''N2'')');
   Lines.Add('   $freeText=([double]($free/1GB)).ToString(''N2'')');
-  Lines.Add('   $msg="Auf dem Server ist nicht genug Platz für dieses Backup.`r`n`r`nZiel: $uploadParent`r`nBenötigt: $neededText GiB (inkl. Reserve)`r`nVerfügbar: $freeText GiB`r`n`r`nDer Kopiervorgang wurde abgebrochen."');
-  Lines.Add('  } elseif($errorCode -eq ''upload_folder_name''){ $msg=''Bitte den Zeitstempelordner eines PG18-Backups auswählen.'' }');
-  Lines.Add('  elseif($errorCode -eq ''upload_file_type''){ $msg=''Der Backupordner muss aus regulären Dateien ohne Unterordner oder Verknüpfungen bestehen.'' }');
-  Lines.Add('  elseif($errorCode.StartsWith(''upload_missing:'')){ $msg=''Die erforderliche Backupdatei fehlt oder ist leer: ''+$errorCode.Substring(15) }');
-  Lines.Add('  elseif($errorCode -eq ''ssh_exit_72''){ $msg=''Das gespeicherte Serverziel ist kein nutzbarer, beschreibbarer Ordner: ''+$uploadParent }');
-  Lines.Add('  elseif($errorCode -eq ''ssh_exit_78''){ $msg=''Der Backupordner konnte auf dem Server nicht angelegt werden. Prüfen Sie den Pfad und die Rechte des SSH-Benutzers: ''+$uploadParent }');
-  Lines.Add('  elseif($errorCode -eq ''ssh_exit_74''){ $msg="Auf dem Server gibt es bereits einen gleichnamigen Backupordner:`r`n$final" }');
-  Lines.Add('  elseif($errorCode -eq ''ssh_exit_76'' -or $errorCode -eq ''upload_length''){ $msg=$step+"`r`nDie Dateigröße stimmt nicht überein." }');
-  Lines.Add('  elseif($errorCode -eq ''ssh_exit_77''){ $msg=$step+"`r`nDie SHA-256-Prüfsumme stimmt nicht überein." }');
+  Lines.Add('   $msg=(' + PsMsg('script.msg.uploadNoSpace') + '+"`r`n`r`n"+' + PsMsg('script.msg.targetIs', ['$uploadParent']) + '+"`r`n"+' + PsMsg('script.msg.requiredReserve', ['$neededText']) + '+"`r`n"+' + PsMsg('script.msg.availableSpace', ['$freeText']) + '+"`r`n`r`n"+' + PsMsg('script.msg.copyCancelled') + ')');
+  Lines.Add('  } elseif($errorCode -eq ''upload_folder_name''){ $msg=' + PsMsg('script.msg.chooseTimestamp') + ' }');
+  Lines.Add('  elseif($errorCode -eq ''upload_file_type''){ $msg=' + PsMsg('script.msg.regularFiles') + ' }');
+  Lines.Add('  elseif($errorCode.StartsWith(''upload_missing:'')){ $msg=' + PsMsg('script.msg.uploadFileMissing', ['$errorCode.Substring(15)']) + ' }');
+  Lines.Add('  elseif($errorCode -eq ''ssh_exit_72''){ $msg=' + PsMsg('script.msg.serverTargetUnusable', ['$uploadParent']) + ' }');
+  Lines.Add('  elseif($errorCode -eq ''ssh_exit_78''){ $msg=' + PsMsg('script.msg.serverFolderNotCreated', ['$uploadParent']) + ' }');
+  Lines.Add('  elseif($errorCode -eq ''ssh_exit_74''){ $msg=(' + PsMsg('script.msg.serverFolderExists') + '+"`r`n"+$final) }');
+  Lines.Add('  elseif($errorCode -eq ''ssh_exit_76'' -or $errorCode -eq ''upload_length''){ $msg=$step+("`r`n"+' + PsMsg('script.msg.sizeMismatch') + ') }');
+  Lines.Add('  elseif($errorCode -eq ''ssh_exit_77''){ $msg=$step+("`r`n"+' + PsMsg('script.msg.hashMismatch') + ') }');
   Lines.Add('  else { $msg=CheckFailure $step $_.Exception }');
   Lines.Add(' } finally {');
   Lines.Add('  if($staging){');
@@ -630,7 +658,7 @@ begin
   // Auf dem Server nur Dateien direkt im Zwischenordner dieses Vorgangs löschen.
   Lines.Add('    $clean=''if [ ! -e ''+$stageArg+'' ] && [ ! -L ''+$stageArg+'' ]; then exit 0; fi; test -d ''+$stageArg+'' && test ! -L ''+$stageArg+'' || exit 75; find ''+$stageArg+'' -mindepth 1 -maxdepth 1 -type f -delete && rmdir -- ''+$stageArg');
   Lines.Add('    $null=Remote $clean');
-  Lines.Add('   } catch { if($transferCancelled){$transferCancelled=$false;$title=''Abgebrochen: Bereinigung unvollständig''}; $msg+="`r`n`r`nUnvollständige Dateien können auf dem Server liegen: $staging" }');
+  Lines.Add('   } catch { if($transferCancelled){$transferCancelled=$false;$title=' + PsMsg('script.msg.cleanupIncomplete') + '}; $msg+=("`r`n`r`n"+' + PsMsg('script.msg.incompleteServer', ['$staging']) + ') }');
   Lines.Add('  }');
   Lines.Add(' }');
 end;
@@ -660,8 +688,8 @@ begin
   Versions.Gotenberg := DefaultGotenbergVersion;
   Versions.Tika := DefaultTikaVersion;
   ComposeContent := CreateDockerComposeContent(Versions, './consume', '__PAPERLESS_SECRET_KEY__', 365, True);
-  Lines.Add(' $title=''Paperless-Installation fehlgeschlagen''');
-  Lines.Add(' $installStep=''SSH-Verbindung aufbauen''');
+  Lines.Add(' $title=' + PsMsg('script.msg.installFailed'));
+  Lines.Add(' $installStep=' + PsMsg('script.msg.sshConnecting'));
   Lines.Add(' $installFailure=''''');
   Lines.Add(' $installReady=$false');
   Lines.Add(' $installConfigCreated=$false');
@@ -673,7 +701,7 @@ begin
   Lines.Add('  [void][IO.Directory]::CreateDirectory($logDir)');
   Lines.Add('  $log=[IO.StreamWriter]::new([IO.File]::Open($logPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read),[Text.UTF8Encoding]::new($false))');
   Lines.Add('  $log.AutoFlush=$true');
-  Lines.Add('  $log.WriteLine("Server: $serverHost")');
+  Lines.Add('  $log.WriteLine(' + PsMsg('script.msg.serverIs', ['$serverHost']) + ')');
   Lines.Add('  $linuxScript=@''');
   Lines.Add('target=' + ServerInstallFolder);
   Lines.Add('project=' + ComposeProjectName);
@@ -690,21 +718,21 @@ begin
   Lines.Add('   $urlHost="[$serverHost]"');
   Lines.Add('   $shareHost=$serverHost.Replace('':'',''-'')+''.ipv6-literal.net''');
   Lines.Add('  }');
-  Lines.Add('  $title=''Paperless wurde erfolgreich installiert''');
-  Lines.Add('  $msg="Paperless wurde erfolgreich installiert."');
-  Lines.Add('  $msg+=$nl+$nl+"Weboberfläche: http://${urlHost}:' + IntToStr(ServerInstallWebPort) + '"');
-  Lines.Add('  $msg+=$nl+"Richten Sie den Paperless-Admin beim ersten Aufruf im Browser ein."');
-  Lines.Add('  $msg+=$nl+$nl+"Windows-Freigabe: \\$shareHost\paperless-consume"');
+  Lines.Add('  $title=' + PsMsg('script.msg.installDone'));
+  Lines.Add('  $msg=' + PsMsg('script.msg.installDoneText'));
+  Lines.Add('  $msg+=$nl+$nl+' + PsMsg('script.msg.webAddress', ['"http://${urlHost}:' + IntToStr(ServerInstallWebPort) + '"']));
+  Lines.Add('  $msg+=$nl+' + PsMsg('script.msg.adminHint'));
+  Lines.Add('  $msg+=$nl+$nl+' + PsMsg('script.msg.windowsShare', ['"\\$shareHost\paperless-consume"']));
   Lines.Add('  $backupCompleted=$true');
   Lines.Add(' } catch {');
   Lines.Add('  if($installFailure){$msg=$installFailure}else{$msg=CheckFailure $installStep $_.Exception}');
   Lines.Add('  if($_.Exception.Message -eq ''ssh_exit_255''){');
-  Lines.Add('   $msg+=$nl+"Prüfen Sie die Serverdaten und den bestätigten SSH-Fingerabdruck unter Verbindung testen."');
+  Lines.Add('   $msg+=$nl+' + PsMsg('script.msg.checkFingerprint'));
   Lines.Add('  }');
-  Lines.Add('  if($installConfigCreated){$msg+=$nl+''Die Compose-Datei liegt bereits unter ' + ServerInstallFolder + '. Prüfen Sie den letzten Schritt in der Logdatei.''}');
+  Lines.Add('  if($installConfigCreated){$msg+=$nl+' + PsMsg('script.msg.composeLeft', [PsLiteral(ServerInstallFolder)]) + '}');
   Lines.Add('  if($log){$log.WriteLine($msg)}');
   Lines.Add(' } finally {');
-  Lines.Add('  if($log){$log.Dispose();$msg+=$nl+$nl+"Logdatei: $logPath"}');
+  Lines.Add('  if($log){$log.Dispose();$msg+=$nl+$nl+' + PsMsg('script.msg.logFile', ['$logPath']) + '}');
   Lines.Add(' }');
 end;
 
@@ -715,9 +743,9 @@ var
   Tag: string;
 begin
   if Length(VersionTags) <> 7 then
-    raise Exception.Create('Die Imageversionen für den Server fehlen.');
-  Lines.Add(' $title=''Server-Update fehlgeschlagen''');
-  Lines.Add(' $installStep=''SSH-Verbindung aufbauen''');
+    raise Exception.Create(Tr('server.versionsMissing'));
+  Lines.Add(' $title=' + PsMsg('script.msg.updateFailed'));
+  Lines.Add(' $installStep=' + PsMsg('script.msg.sshConnecting'));
   Lines.Add(' $installFailure=''''');
   Lines.Add(' $installReady=$false');
   Lines.Add(' $log=$null');
@@ -736,16 +764,16 @@ begin
   Lines.Add('  InvokeDetachedJob $linuxScript $jobArguments');
   Lines.Add('  if(-not $installReady){throw ''update_incomplete''}');
   Lines.Add('  $backupCompleted=$true');
-  Lines.Add('  $title=''Paperless-Server wurde aktualisiert''');
-  Lines.Add('  $msg=''Die Docker-Images wurden geprüft und Paperless wurde mit der Server-Compose-Datei gestartet.''');
+  Lines.Add('  $title=' + PsMsg('script.msg.updateDone'));
+  Lines.Add('  $msg=' + PsMsg('script.msg.updateDoneText'));
   Lines.Add(' } catch {');
   Lines.Add('  if($installFailure){$msg=$installFailure}else{$msg=CheckFailure $installStep $_.Exception}');
   Lines.Add(' } finally {');
-  Lines.Add('  if($log){$log.Dispose();$msg+=[Environment]::NewLine+[Environment]::NewLine+"Logdatei: $logPath"}');
+  Lines.Add('  if($log){$log.Dispose();$msg+=[Environment]::NewLine+[Environment]::NewLine+' + PsMsg('script.msg.logFile', ['$logPath']) + '}');
   Lines.Add(' }');
 end;
 
-procedure StartServerBackup(out ProcessHandle: THandle; out ResultPath: string;
+procedure StartServerBackup(out ProcessHandle: THandle; out ResultPath: string; out LogPath: string;
   const BackupFolder: string; Action: TServerBackupAction; const LocalDownloadFolder: string;
   const VersionTags: TArray<string>);
 var
@@ -761,6 +789,7 @@ var
 begin
   ProcessHandle := 0;
   ResultPath := '';
+  LogPath := '';
   SettingsPath := IncludeTrailingPathDelimiter(LoadInstallationFolder) + SettingsFileName;
   try
     Ini := TAppSettingsIni.Create(SettingsPath);
@@ -769,7 +798,7 @@ begin
       UserName := Trim(Ini.ReadString('Paperless Extern', 'Benutzer', ''));
       if not TryStrToInt(Trim(Ini.ReadString('Paperless Extern', 'SSH-Port', '')), PortNumber) or
         (PortNumber < 1) or (PortNumber > 65535) then
-        raise Exception.Create('Bitte zuerst einen gültigen SSH-Port speichern.');
+        raise Exception.Create(Tr('server.savePortFirst'));
       KeyFile := Trim(Ini.ReadString('Paperless Extern', 'SSH-Key-Datei', ''));
       Auth := Ini.ReadString('Paperless Extern', 'Anmeldung', 'Passwort');
       ComposeFile := RemoteComposeFile(Ini.ReadString('Paperless Extern', 'Compose-Datei', ''));
@@ -779,28 +808,28 @@ begin
       Ini.Free;
     end;
     if (Action = sbaInstallPaperless) and (UserName <> 'root') then
-      raise Exception.Create('Für die Installation muss der SSH-Benutzer root gespeichert sein.');
+      raise Exception.Create(Tr('server.rootUserRequired'));
     if not IsValidHost(Host) or not IsValidUser(UserName) then
-      raise Exception.Create('Bitte gültigen Server und Benutzernamen speichern.');
+      raise Exception.Create(Tr('server.saveHostUser'));
     if (((BackupFolder = '') and (Action = sbaCheckSpace)) or
         (Action in [sbaStartBackup, sbaStartRestore, sbaWatchRestore, sbaUpdateVersions])) and
        ((ComposeFile = '') or not ComposeFile.StartsWith('/') or HasControlChars(ComposeFile) or HasControlChars(Project)) then
-      raise Exception.Create('Bitte einen gültigen absoluten Compose-Ordner speichern.');
+      raise Exception.Create(Tr('server.saveComposeFolder'));
     if SameText(Auth, 'SSH-Key') then UseKey := True
     else if SameText(Auth, 'Passwort') then UseKey := False
-    else raise Exception.Create('Die gespeicherte Anmeldeart ist ungültig.');
+    else raise Exception.Create(Tr('server.loginMethodInvalid'));
     if UseKey and ((KeyFile = '') or not FileExists(KeyFile)) then
-      raise Exception.Create('Die gespeicherte SSH-Key-Datei wurde nicht gefunden.');
+      raise Exception.Create(Tr('server.savedKeyMissing'));
     if not UseKey and (ReadServerSecret(SettingsPath, 'Passwort') = '') then
-      raise Exception.Create('Bitte zuerst das SSH-Passwort speichern.');
+      raise Exception.Create(Tr('server.savePasswordFirst'));
 
     if Action in [sbaStartBackup, sbaListBackups, sbaUploadBackup, sbaListRestoreBackups,
       sbaStartRestore] then
       SavedBackupFolder := NormalizeServerBackupFolder(SavedBackupFolder);
     if (Action = sbaDownloadBackup) and not TDirectory.Exists(LocalDownloadFolder) then
-      raise Exception.Create('Der gewählte Windows-Zielordner ist nicht vorhanden.');
+      raise Exception.Create(Tr('server.windowsTargetMissing'));
     if (Action = sbaUploadBackup) and not TDirectory.Exists(LocalDownloadFolder) then
-      raise Exception.Create('Der gewählte lokale Backupordner ist nicht vorhanden.');
+      raise Exception.Create(Tr('server.localBackupMissing'));
     // Use the run ID for temporary result and progress files and for server-side workspaces.
     // Die Lauf-ID für temporäre Ergebnis- und Fortschrittsdateien sowie serverseitige Arbeitsordner verwenden.
     RunId := StringReplace(StringReplace(TGUID.NewGuid.ToString, '{', '', []), '}', '', []);
@@ -808,12 +837,12 @@ begin
     // Das erzeugte Skript jedes Aufrufs im Ordner Server aufbewahren.
     ServerDir := TPath.Combine(ExtractFilePath(SettingsPath), 'Server');
     if not TDirectory.Exists(ExtractFilePath(SettingsPath)) then
-      raise Exception.Create('Der Laufzeitordner des Programms ist nicht vorhanden.');
+      raise Exception.Create(Tr('server.runtimeFolderMissing'));
     TDirectory.CreateDirectory(ServerDir);
     ServerDirAttributes := GetFileAttributes(PChar(ServerDir));
     if (ServerDirAttributes = INVALID_FILE_ATTRIBUTES) or
        ((ServerDirAttributes and FILE_ATTRIBUTE_REPARSE_POINT) <> 0) then
-      raise Exception.Create('Der Server-Ordner muss ein direktes Verzeichnis im Laufzeitordner sein.');
+      raise Exception.Create(Tr('server.serverFolderInvalid'));
     ResultPath := TPath.Combine(TPath.GetTempPath, 'paperless-server-' + RunId + '.result');
     TFile.WriteAllText(ResultPath, '', TEncoding.UTF8);
     if Action in ServerWorkerActions then
@@ -823,10 +852,10 @@ begin
     Lines := TStringList.Create;
     try
       Lines.Add('# Paperless Backup Programm - generated server script / erzeugtes Serverskript');
-      Lines.Add('# The application prepares the result file before starting this script.');
-      Lines.Add('# Die Anwendung bereitet die Ergebnisdatei vor dem Skriptstart vor.');
+      // The application prepares the result file before starting this script.
+      // Die Anwendung bereitet die Ergebnisdatei vor dem Skriptstart vor.
       Lines.Add('$resultPath = ' + PsLiteral(ResultPath));
-      Lines.Add('if (-not [IO.File]::Exists($resultPath)) { throw ''Bitte den Servervorgang im Paperless Backup Programm starten.'' }');
+      Lines.Add('if (-not [IO.File]::Exists($resultPath)) { throw ' + PsMsg('script.msg.startFromProgram') + ' }');
       Lines.Add('$env:PAPERLESS_SSH_HELPER = ''1''');
       Lines.Add('$env:PAPERLESS_SSH_SETTINGS = ' + PsLiteral(SettingsPath));
       if UseKey then Lines.Add('$env:PAPERLESS_SSH_AUTH = ''key''')
@@ -850,8 +879,8 @@ begin
       // Abgebrochene Übertragungen getrennt von Übertragungsfehlern melden.
       Lines.Add('function SetTransferCancelled {');
       Lines.Add(' $script:transferCancelled=$true');
-      Lines.Add(' $script:title=''Backup-Übertragung abgebrochen''');
-      Lines.Add(' $script:msg=''Der Vorgang wurde abgebrochen.''');
+      Lines.Add(' $script:title=' + PsMsg('script.msg.transferCancelled'));
+      Lines.Add(' $script:msg=' + PsMsg('script.msg.operationCancelled'));
       Lines.Add('}');
       Lines.Add('$completedBackupFolder = ''''');
       Lines.Add('$availableBackupFolders = @()');
@@ -909,7 +938,7 @@ begin
       Lines.Add('    $position=$source.Position');
       Lines.Add('    if($position -gt $sent){');
       Lines.Add('     $sent=$position;$watch.Restart()');
-      Lines.Add('     if($expectedBytes -gt 0){SetProgress ("$step ("+[math]::Floor(100.0*$sent/$expectedBytes)+" %)")}');
+      Lines.Add('     if($expectedBytes -gt 0){SetProgress ' + PsMsg('script.msg.percent', ['$step', '[math]::Floor(100.0*$sent/$expectedBytes)']) + '}');
       Lines.Add('    } elseif($watch.ElapsedMilliseconds -ge 300000){throw ''ssh_timeout''}');
       Lines.Add('   }');
       Lines.Add('   if($source.Position -ne $expectedBytes){throw ''upload_length''}');
@@ -951,7 +980,7 @@ begin
         Lines.Add('    if($length -gt $expectedBytes){throw ''download_length''}');
         Lines.Add('    if($length -gt $received){');
         Lines.Add('     $received=$length;$watch.Restart()');
-        Lines.Add('     if($expectedBytes -gt 0){SetProgress ("$step ("+[math]::Floor(100.0*$received/$expectedBytes)+" %)")}');
+        Lines.Add('     if($expectedBytes -gt 0){SetProgress ' + PsMsg('script.msg.percent', ['$step', '[math]::Floor(100.0*$received/$expectedBytes)']) + '}');
         Lines.Add('    } elseif($watch.ElapsedMilliseconds -ge 300000){throw ''ssh_timeout''}');
         Lines.Add('   }');
         Lines.Add('  } elseif($inputPath -or $monitorProgress){');
@@ -988,19 +1017,19 @@ begin
       // Den fehlgeschlagenen Schritt und bekannte Fehlercodes ohne Befehlsausgabe melden.
       Lines.Add('function CheckFailure([string]$step,[Exception]$errorInfo) {');
       Lines.Add(' $code=$errorInfo.Message');
-      Lines.Add(' if($code -match ''^job_exit_(\d+)$''){return "${step} (Server-Exitcode $($matches[1]))."}');
-      Lines.Add(' if($code -eq ''job_interrupted''){return ''Der Serverauftrag wurde auf dem Server unterbrochen. Bitte das Serverprotokoll prüfen.''}');
-      Lines.Add(' if($code -in @(''job_prepare'',''job_status'')){return ''Der Serverauftrag konnte nicht vorbereitet oder sein Status nicht sicher gelesen werden. Bitte das Protokoll prüfen.''}');
-      Lines.Add(' if($code -match ''^ssh_exit_(-?\d+)$''){return "${step} (SSH-Exitcode $($matches[1]))."}');
-      Lines.Add(' if($code -eq ''ssh_timeout''){return "${step} (Zeitlimit für SSH überschritten)."}');
-      Lines.Add(' if($code -eq ''ssh_start'' -or $code -eq ''ssh_read''){return "${step} (SSH-Prozess konnte nicht gestartet oder ausgelesen werden)."}');
-      Lines.Add(' if($code -eq ''changed''){return ''Die Compose-Datei wurde während der Prüfung geändert. Bitte erneut prüfen.''}');
-      Lines.Add(' if($code -eq ''docker_remote''){return ''Der Docker-Daemon ist nicht über einen lokalen Unix-Socket erreichbar.''}');
-      Lines.Add(' if($code -eq ''driver''){return "${step} (Volume-Treiber oder Optionen werden nicht unterstützt)."}');
-      Lines.Add(' return "${step} fehlgeschlagen."');
+      Lines.Add(' if($code -match ''^job_exit_(\d+)$''){return ' + PsMsg('script.msg.stepServerExit', ['$step', '$($matches[1])']) + '}');
+      Lines.Add(' if($code -eq ''job_interrupted''){return ' + PsMsg('script.msg.jobInterrupted') + '}');
+      Lines.Add(' if($code -in @(''job_prepare'',''job_status'')){return ' + PsMsg('script.msg.jobStatusUnknown') + '}');
+      Lines.Add(' if($code -match ''^ssh_exit_(-?\d+)$''){return ' + PsMsg('script.msg.stepSshExit', ['$step', '$($matches[1])']) + '}');
+      Lines.Add(' if($code -eq ''ssh_timeout''){return ' + PsMsg('script.msg.stepSshTimeout', ['$step']) + '}');
+      Lines.Add(' if($code -eq ''ssh_start'' -or $code -eq ''ssh_read''){return ' + PsMsg('script.msg.stepSshStart', ['$step']) + '}');
+      Lines.Add(' if($code -eq ''changed''){return ' + PsMsg('script.msg.composeChangedCheck') + '}');
+      Lines.Add(' if($code -eq ''docker_remote''){return ' + PsMsg('script.msg.dockerNotLocal') + '}');
+      Lines.Add(' if($code -eq ''driver''){return ' + PsMsg('script.msg.stepDriver', ['$step']) + '}');
+      Lines.Add(' return ' + PsMsg('script.msg.stepFailed', ['$step']));
       Lines.Add('}');
-      Lines.Add('$title=''Server-Backup: Prüfung fehlgeschlagen''');
-      Lines.Add('$msg=''Die Speicherplatzprüfung konnte nicht abgeschlossen werden.''');
+      Lines.Add('$title=' + PsMsg('script.msg.serverCheckFailed'));
+      Lines.Add('$msg=' + PsMsg('script.msg.spaceCheckFailed'));
       Lines.Add('try {');
       if Action = sbaInstallPaperless then
       begin
@@ -1032,21 +1061,21 @@ begin
         Lines.Add(' $backupFolder = ' + PsLiteral(NormalizeServerBackupFolder(BackupFolder)));
         // Probe the nearest existing directory before creating the requested backup folder.
         // Vor dem Anlegen des Backupordners den nächstgelegenen vorhandenen Ordner prüfen.
-      Lines.Add(' $title=''Server-Backup: Backupordner''');
-      Lines.Add(' $msg="Server: $serverHost`r`nBackupordner: $backupFolder"');
-      Lines.Add(' $step=''Freien Speicher für den Backupordner abfragen (df)''');
+      Lines.Add(' $title=' + PsMsg('script.msg.folderTitle'));
+      Lines.Add(' $msg=(' + PsMsg('script.msg.serverIs', ['$serverHost']) + '+"`r`n"+' + PsMsg('script.msg.backupFolderIs', ['$backupFolder']) + ')');
+      Lines.Add(' $step=' + PsMsg('script.msg.queryFolderSpace'));
       Lines.Add(' try {');
       Lines.Add('  $probe=''p=''+(ShArg $backupFolder)+''; while [ ! -d "$p" ]; do if [ -e "$p" ] || [ -L "$p" ]; then exit 72; fi; p=${p%/*}; [ -n "$p" ] || p=/; done; df -B1 --output=avail -- "$p"''');
       Lines.Add('  $free=ReadFreeBytes (Remote $probe)');
       Lines.Add('  $freeText=(([double]$free/1GB).ToString(''N2''))+'' GiB''');
-      Lines.Add('  $msg+="`r`n`r`nFreier Speicher am Backupziel vor dem Anlegen: $freeText"');
+      Lines.Add('  $msg+=("`r`n`r`n"+' + PsMsg('script.msg.freeBefore', ['$freeText']) + ')');
         // Create the directory only after df succeeded, with private permissions for new directories.
         // Den Ordner erst nach erfolgreichem df-Aufruf anlegen und neue Verzeichnisse privat halten.
-      Lines.Add('  $step=''Backupordner auf dem Server anlegen (mkdir)''');
+      Lines.Add('  $step=' + PsMsg('script.msg.createServerFolder'));
       Lines.Add('  $null=Remote (''umask 077; mkdir -p -- ''+(ShArg $backupFolder))');
-      Lines.Add('  $msg+="`r`n`r`nDer Backupordner ist auf dem Server vorhanden."');
+      Lines.Add('  $msg+=("`r`n`r`n"+' + PsMsg('script.msg.folderPresent') + ')');
       Lines.Add(' } catch {');
-      Lines.Add('  $title=''Server-Backup: Backupordner nicht bestätigt''');
+      Lines.Add('  $title=' + PsMsg('script.msg.folderNotConfirmed'));
       Lines.Add('  $msg+="`r`n`r`n"+(CheckFailure $step $_.Exception)');
       Lines.Add(' }');
       end
@@ -1055,14 +1084,14 @@ begin
 // Query available space independently so a failed size estimate cannot hide the result.
 // Freien Speicher separat abfragen, damit eine fehlgeschlagene Größenschätzung den Wert nicht verdeckt.
       Lines.Add(' $dir=$composeFile.Substring(0,$composeFile.LastIndexOf(''/''));if(-not $dir){$dir=''/''}');
-      Lines.Add(' $issues=@();$freeText=''konnte nicht ermittelt werden'';$sizeText=$freeText');
-      Lines.Add(' $step=''Freien Speicher im Compose-Ordner abfragen (df)''');
+      Lines.Add(' $issues=@();$freeText=' + PsMsg('script.msg.notDetermined') + ';$sizeText=$freeText');
+      Lines.Add(' $step=' + PsMsg('script.msg.queryComposeSpace'));
       Lines.Add(' try {');
       Lines.Add('  $free=ReadFreeBytes (Remote (''df -B1 --output=avail -- ''+(ShArg $dir)))');
       Lines.Add('  $freeText=(([double]$free/1GB).ToString(''N2''))+'' GiB''');
       Lines.Add(' } catch {$issues+=(CheckFailure $step $_.Exception)}');
       Lines.Add(' try {');
-      Lines.Add(' $step=''Geschützten lokalen Server-Arbeitsordner anlegen''');
+      Lines.Add(' $step=' + PsMsg('script.msg.protectedFolder'));
 // Create a protected temporary workspace for the server Compose copy.
 // Einen geschützten temporären Arbeitsbereich für die Server-Compose-Kopie anlegen.
       Lines.Add(' $serverDir=Join-Path $runtimeDir ''Server''');
@@ -1078,10 +1107,10 @@ begin
       Lines.Add(' if(-not [IO.Directory]::GetAccessControl($privateDir).AreAccessRulesProtected){throw ''acl''}');
 // Copy and read the original Compose bytes locally and compare the hash with the server file.
 // Die urspruenglichen Compose-Bytes lokal kopieren und lesen; den Hash mit der Serverdatei vergleichen.
-      Lines.Add(' $step=''Compose-Datei über SSH lesen''');
+      Lines.Add(' $step=' + PsMsg('script.msg.readComposeSsh'));
       Lines.Add(' $raw=Ssh (''cat -- ''+(ShArg $composeFile)) $null');
       Lines.Add(' if($raw.Length -eq 0){throw ''empty''}');
-      Lines.Add(' $step=''Lokale Compose-Kopie schreiben und lesen''');
+      Lines.Add(' $step=' + PsMsg('script.msg.localComposeCopy'));
       Lines.Add(' $local=Join-Path $privateDir ''docker-compose.yml''');
       Lines.Add(' $f=New-Object IO.FileStream($local,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)');
       Lines.Add(' try{$f.Write($raw,0,$raw.Length);$f.Flush()}finally{$f.Dispose()}');
@@ -1089,10 +1118,10 @@ begin
       Lines.Add(' if([string]::IsNullOrWhiteSpace($localText)){throw ''empty''}');
       Lines.Add(' $sha=[Security.Cryptography.SHA256]::Create()');
       Lines.Add(' try{$hash=([BitConverter]::ToString($sha.ComputeHash($localBytes))).Replace(''-'','''').ToLowerInvariant()}finally{$sha.Dispose()}');
-      Lines.Add(' $step=''Compose-Datei mit dem Server vergleichen''');
+      Lines.Add(' $step=' + PsMsg('script.msg.compareCompose'));
       Lines.Add(' $remoteHash=(Remote (''sha256sum -- ''+(ShArg $composeFile))).Trim().Split('' '')[0].ToLowerInvariant()');
       Lines.Add(' if($remoteHash -notmatch ''^[0-9a-f]{64}$'' -or $hash -ne $remoteHash){throw ''changed''}');
-      Lines.Add(' $step=''Docker-Kontext auf dem Server prüfen''');
+      Lines.Add(' $step=' + PsMsg('script.msg.checkContext'));
       Lines.Add(' $context=(Remote ''case x${DOCKER_HOST-} in x|xunix:///*) :;; *) exit 95;; esac; docker context inspect'');$context=$context|ConvertFrom-Json');
       Lines.Add(' if(-not $context -or -not $context[0].Endpoints.docker.Host.StartsWith(''unix:///'')){throw ''docker_remote''}');
 
@@ -1100,26 +1129,26 @@ begin
 // Die lokal gelesenen Bytes auf dem Server auflösen und das JSON lokal im Speicher auswerten.
       Lines.Add(' $cmd=''cd ''+(ShArg $dir)+'' && docker compose --project-directory ''+(ShArg $dir)+'' -f -''');
       Lines.Add(' if($project){$cmd+='' -p ''+(ShArg $project)}');
-      Lines.Add(' $step=''Docker Compose auf dem Server ausführen''');
+      Lines.Add(' $step=' + PsMsg('script.msg.runCompose'));
       Lines.Add(' $modelBytes=Ssh ($cmd+'' config --format json'') $localBytes');
-      Lines.Add(' $step=''Compose-JSON unter Windows einlesen''');
+      Lines.Add(' $step=' + PsMsg('script.msg.readComposeJson'));
       Lines.Add(' $model=(Text $modelBytes)|ConvertFrom-Json');
       Lines.Add(' if(-not $model.services){throw ''services''}');
 // Resolve supported volume and bind sources; reject unsupported or inaccessible paths.
 // Unterstützte Volume- und Bind-Quellen auflösen; nicht unterstützte oder unzugängliche Pfade ablehnen.
-      Lines.Add(' $step=''Speicherpfade aus der Compose-Konfiguration ermitteln''');
+      Lines.Add(' $step=' + PsMsg('script.msg.findPaths'));
       Lines.Add(' $paths=New-Object ''System.Collections.Generic.HashSet[string]'' ([StringComparer]::Ordinal)');
       Lines.Add(' foreach($service in $model.services.PSObject.Properties){foreach($mount in $service.Value.volumes){');
       Lines.Add('  if($null -eq $mount){continue};$source=[string]$mount.source');
       Lines.Add('  if([string]$mount.type -eq ''tmpfs''){continue}');
-      Lines.Add('  $step=''Mount-Quelle aus der Compose-Konfiguration auflösen''');
+      Lines.Add('  $step=' + PsMsg('script.msg.resolveMount'));
       Lines.Add('  switch([string]$mount.type){');
       Lines.Add('   ''bind''{$path=$source}');
       Lines.Add('   ''volume''{');
       Lines.Add('    if(-not $source -or -not $model.volumes){throw ''volume''}');
       Lines.Add('    $prop=$model.volumes.PSObject.Properties[$source];if(-not $prop -or -not $prop.Value.name){throw ''volume''}');
       Lines.Add('    $volumeName=[string]$prop.Value.name');
-      Lines.Add('    $step="Docker-Volume $volumeName auflösen"');
+      Lines.Add('    $step=' + PsMsg('script.msg.resolveVolume', ['$volumeName']));
       Lines.Add('    $info=(Remote (''docker volume inspect -- ''+(ShArg $volumeName)))|ConvertFrom-Json');
       Lines.Add('    if(-not $info -or $info[0].Driver -ne ''local''){throw ''driver''}');
       Lines.Add('    if($info[0].Options -and @($info[0].Options.PSObject.Properties).Count -gt 0){throw ''driver''}');
@@ -1128,12 +1157,12 @@ begin
       Lines.Add('   default{throw ''mount''}');
       Lines.Add('  }');
       Lines.Add('  if(-not $path -or -not $path.StartsWith(''/'') -or $path.IndexOfAny([char[]]"`r`n") -ge 0){throw ''path''}');
-      Lines.Add('  $step="Speicherpfad $path auflösen (realpath)"');
+      Lines.Add('  $step=' + PsMsg('script.msg.resolvePath', ['$path']));
       Lines.Add('  $path=(Remote (''realpath -e -- ''+(ShArg $path))).TrimEnd("`r","`n")');
       Lines.Add('  if(-not $path.StartsWith(''/'') -or $path -eq ''/'' -or $path.IndexOfAny([char[]]"`r`n") -ge 0){throw ''path''}');
       Lines.Add('  [void]$paths.Add($path)');
       Lines.Add(' }}');
-      Lines.Add(' $step=''Speicherpfade für die Größenmessung zusammenstellen''');
+      Lines.Add(' $step=' + PsMsg('script.msg.collectPaths'));
       Lines.Add(' if($paths.Count -eq 0){throw ''paths''}');
 // Avoid counting nested paths twice and estimate source size and available space.
 // Verschachtelte Pfade nicht doppelt zählen und Quellgröße sowie freien Speicherplatz schätzen.
@@ -1144,26 +1173,26 @@ begin
       Lines.Add(' }');
       Lines.Add(' [long]$total=0');
       Lines.Add(' foreach($path in $chosen){');
-      Lines.Add('  $step="Größe von $path messen (du)"');
+      Lines.Add('  $step=' + PsMsg('script.msg.measurePath', ['$path']));
       Lines.Add('  $v=Remote (''du -sb -- ''+(ShArg $path));if($v -notmatch ''^(\d+)\s''){throw ''du''}');
       Lines.Add('  $n=[long]::Parse($matches[1],[Globalization.CultureInfo]::InvariantCulture)');
       Lines.Add('  if($total -gt [long]::MaxValue-$n){throw ''overflow''}');
       Lines.Add('  $total+=$n');
       Lines.Add(' }');
 
-      Lines.Add(' $step=''Compose-Datei nach der Messung erneut vergleichen''');
+      Lines.Add(' $step=' + PsMsg('script.msg.compareComposeAgain'));
       Lines.Add(' $remoteHash=(Remote (''sha256sum -- ''+(ShArg $composeFile))).Trim().Split('' '')[0].ToLowerInvariant();if($hash -ne $remoteHash){throw ''changed''}');
       Lines.Add('  $sizeText=(([double]$total/1GB).ToString(''N2''))+'' GiB''');
       Lines.Add(' } catch {$issues+=(CheckFailure $step $_.Exception)}');
 // Show both results and report only the failed step and safe error details.
 // Beide Ergebnisse anzeigen und bei Fehlern nur den Prüfschritt und unkritische Details nennen.
-      Lines.Add(' $msg="Server: $serverHost`r`nCompose-Ordner: $dir`r`n`r`nFreier Speicher auf dem Dateisystem des Compose-Ordners: $freeText`r`nGeschätzte Größe der zu sichernden Daten: $sizeText"');
-      Lines.Add(' $title=''Server-Backup: Speicherplatz''');
+      Lines.Add(' $msg=(' + PsMsg('script.msg.serverIs', ['$serverHost']) + '+"`r`n"+' + PsMsg('script.msg.composeFolderIs', ['$dir']) + '+"`r`n`r`n"+' + PsMsg('script.msg.composeSpace', ['$freeText']) + '+"`r`n"+' + PsMsg('script.msg.estimatedSize', ['$sizeText']) + ')');
+      Lines.Add(' $title=' + PsMsg('script.msg.spaceTitle'));
       Lines.Add(' if($issues.Count -gt 0){');
-      Lines.Add('  $title=''Server-Backup: Prüfung unvollständig''');
+      Lines.Add('  $title=' + PsMsg('script.msg.checkIncomplete'));
       Lines.Add('  $msg+="`r`n`r`n"+($issues -join "`r`n")');
       Lines.Add(' }');
-      Lines.Add(' $msg+="`r`n`r`nDas Backupziel ist noch nicht festgelegt. Es wurde kein Backup gestartet."');
+      Lines.Add(' $msg+=("`r`n`r`n"+' + PsMsg('script.msg.targetNotSet') + ')');
       end;
 
 // Remove the temporary Compose copy and warn if cleanup fails.
@@ -1175,12 +1204,12 @@ begin
 // Publish the result after cleanup. Closing the app removes the file and prevents its recreation.
 // Ergebnis nach der Bereinigung bereitstellen. Beim Schließen löscht Delphi die Datei, und das Skript legt sie nicht erneut an.
       Lines.Add(' if($cleanupFailed){');
-      Lines.Add('  $msg+="`r`n`r`nDie temporäre Compose-Kopie oder ihr Arbeitsordner konnte nicht gelöscht werden. Bitte prüfen Sie den Ordner:`r`n$privateDir"');
+      Lines.Add('  $msg+=("`r`n`r`n"+' + PsMsg('script.msg.tempComposeLeft') + '+"`r`n"+$privateDir)');
       Lines.Add(' }');
       if Action in [sbaStartRestore, sbaWatchRestore] then
         Lines.Add(' if(-not $backupCompleted){$msg+="`r`n`r`nPowerShell-Skript: $PSCommandPath"}')
       else if Action <> sbaInstallPaperless then
-        Lines.Add(' $msg+="`r`n`r`nPowerShell-Skript: $PSCommandPath"');
+        Lines.Add(' $msg+=("`r`n`r`n"+' + PsMsg('script.msg.powershellScript', ['$PSCommandPath']) + ')');
       Lines.Add(' $json=@{ title=$title; message=$msg; backupCompleted=$backupCompleted; transferCancelled=$transferCancelled; completedBackupFolder=$completedBackupFolder; availableBackupFolders=$availableBackupFolders } | ConvertTo-Json -Compress');
       Lines.Add(' $resultBytes=[Text.Encoding]::UTF8.GetBytes($json)');
       Lines.Add(' try {');
@@ -1190,7 +1219,11 @@ begin
       Lines.Add('}');
       // Reserve the timestamp in Server and account for any existing log with that timestamp.
       // Den Zeitstempel in Server reservieren und vorhandene Logs mit demselben Zeitstempel berücksichtigen.
-      ScriptPath := ReserveTimestampedScript(ServerDir, TPath.Combine(ExtractFilePath(SettingsPath), 'Logs'));
+      LogPath := TPath.Combine(ExtractFilePath(SettingsPath), 'Logs');
+      ScriptPath := ReserveTimestampedScript(ServerDir, LogPath);
+      // The script writes its log, if any, under its own name.
+      // Das Skript schreibt sein Protokoll, falls vorhanden, unter seinem eigenen Namen.
+      LogPath := TPath.Combine(LogPath, TPath.GetFileNameWithoutExtension(ScriptPath) + '.log');
       try
         Lines.SaveToFile(ScriptPath, TEncoding.UTF8);
       except
@@ -1240,10 +1273,10 @@ begin
   CompletedBackupFolder := '';
   AvailableBackupFolders := nil;
   TransferCancelled := False;
-  Caption := 'Server-Backup: Prüfung fehlgeschlagen';
-  MessageText := 'Der Servervorgang hat kein lesbares Ergebnis geliefert.';
+  Caption := Tr('server.backup.checkFailed');
+  MessageText := Tr('server.noReadableResult');
   if ExitCode <> 0 then
-    MessageText := MessageText + sLineBreak + Format('PowerShell-Exitcode: %u.', [ExitCode]);
+    MessageText := MessageText + sLineBreak + TrFmt('server.powershellExitCode', [ExitCode]);
   if (ExitCode = 0) and FileExists(ResultPath) then
   begin
     Json := TJSONObject.ParseJSONValue(TFile.ReadAllText(ResultPath, TEncoding.UTF8));

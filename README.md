@@ -1,5 +1,17 @@
 ﻿# Paperless Backup Programm
 
+## Mehrsprachige Oberfläche / Multilingual interface – 24.12.2026
+
+Neue Unit `AppLanguage.pas` lädt UTF-8-JSON-Sprachdateien aus dem Ordner `lang` neben der Programmdatei. Bildschirmtexte werden über `Tr('schlüssel')` gelesen. Fehlt ein Schlüssel, gilt `en-US`, danach der Schlüssel selbst. Zunächst gibt es `de-DE`, `en-US` und `ko-KR`; Japanisch folgt später als eigene Datei `ja-JP.json`.
+
+Vor der ersten Einrichtung fragt das Programm nach der Sprache; vorgewählt ist die Windows-Anzeigesprache (Deutsch, Koreanisch, sonst Englisch). Später lässt sich die Sprache in den Einstellungen ändern. Die Wahl wird pro Benutzer in `%LOCALAPPDATA%\Paperless Backup Programm PG18\Sprache.ini` gespeichert. Übersetzt sind Fenster, Dialoge und Meldungen.
+
+Die erzeugten Skripte schreiben von Anfang an in der gewählten Sprache, auch in Protokolle, `PowerShellStatus.log`, `ContainerUndVolumesInfo.txt`, `image_versionen.txt` und den Hinweis `Wo ist mein Paperless Backup.txt`. `ScriptMessages.pas` setzt die Texte aus `script.msg.*`, `script.log.*` und `script.error.*` für PowerShell, Shell und Python ein. Erfolg und Fehlerursache erkennt das Programm nicht am Text, sondern an sprachunabhängigen Kennungen wie `PAPERLESS_FAILURE:<Schlüssel>:<Text>` und `PAPERLESS_BACKUP_COMPLETE:<Pfad>`. Geplante Backups schreiben ebenfalls in der gewählten Sprache; nach einem Sprachwechsel oder Programmupdate erneuert das Programm ein vorhandenes Skript für geplante Backups. Unverändert bleiben Ausgaben von Docker, Debian und Windows, bereits geschriebene Zeilen nach einem Sprachwechsel sowie Dateinamen und INI-Schlüssel. Deutsche Statusdateien, Protokolle und Servercontainer älterer Programmversionen werden weiterhin gelesen und bei der Anzeige übersetzt. `Tests/ScriptMessages.Tests.ps1` prüft Schlüssel und Platzhalter und dass die Skriptgeneratoren keine festen deutschen Sätze enthalten.
+
+`en-US.json` ist die Referenz und muss jeden Schlüssel enthalten. `Tests/LanguageFiles.Tests.ps1` prüft JSON, Codes, fehlende Schlüssel und Platzhalter. Ein Nach-Build-Ereignis kopiert `lang\*.json` in den Ausgabeordner; für Auslieferungen muss der Ordner `lang` neben der EXE liegen. Win64-IDE-Build steht aus.
+
+English: New unit `AppLanguage.pas` loads UTF-8 JSON language files from `lang` next to the executable; texts are read with `Tr('key')` and fall back to `en-US`. German, English and Korean first, Japanese later. Before the first setup the program asks for the language, with the Windows display language preselected; it can be changed later in the settings and is stored per user. Windows, dialogs and messages are translated. Generated scripts write the selected language from the start, including logs, `PowerShellStatus.log`, `ContainerUndVolumesInfo.txt`, `image_versionen.txt` and the note `Wo ist mein Paperless Backup.txt`. `ScriptMessages.pas` inserts the texts for PowerShell, shell and Python. The program recognises success and the cause of a failure by language-independent codes such as `PAPERLESS_FAILURE:<key>:<text>` and `PAPERLESS_BACKUP_COMPLETE:<path>`, not by the text. Scheduled backups use the selected language too; an existing scheduled backup script is renewed after a language change or program update. Docker, Debian and Windows output, lines written before a language change, file names and INI keys stay unchanged. German status files, logs and server containers of older program versions are still read and translated when shown. Win64 IDE build pending.
+
 ## Fester Statusbalken und aktualisierte Anleitung – 23.11.2026
 
 Der grüne Statusbalken im Einstellungstab bleibt oberhalb der Scrollbox sichtbar. Nur die darunterliegenden Einstellungen scrollen. Die ODT-Anleitung beschreibt die lokale Nachinstallation, getrennte Installationsstände, den Erhalt der Serverversionen, Mausradbedienung und SSH-Wiederverbindung bei Serverinstallation und Update.
@@ -295,7 +307,7 @@ date -u >> /usr/src/paperless/scripts/script-test.log
 exit 0
 ~~~
 
-Die tatsächliche Vorlage enthält zusätzlich zweisprachige Kommentare. Sie protokolliert bei jedem Aufruf einen UTC-Zeitpunkt in script-test.log. Vorhandene Skripte bleiben erhalten. Keine Aktivierungs-Checkbox.
+Die tatsächliche Vorlage enthält zusätzlich Kommentare in der gewählten Sprache. Sie protokolliert bei jedem Aufruf einen UTC-Zeitpunkt in script-test.log. Vorhandene Skripte bleiben erhalten. Keine Aktivierungs-Checkbox.
 
 When generating Compose, the program creates scripts in the selected PG18 folder and a missing master_pre_consume.sh as a template that logs a UTC timestamp to script-test.log. Existing scripts are preserved; there is no activation checkbox.
 

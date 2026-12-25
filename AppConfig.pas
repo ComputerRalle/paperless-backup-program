@@ -78,6 +78,8 @@ const
   PaperlessPreConsumeScriptName = 'master_pre_consume.sh';
   UpdateIniFileName = 'update.ini';
   ApplicationLogFileName = 'PaperlessBackupProgram.log';
+  ManualBackupLogFileName = 'Backup.log';
+  PlannedBackupLogFileName = 'GeplanterBackup.log';
 
   // INI sections and keys.
   // INI-Abschnitte und Schlüssel.
@@ -136,6 +138,11 @@ const
   ProgramDownloadUrl = 'https://downloads.ralf-peter-kleinert.de/software/paperless-backup-programm.html';
   ChangelogUrl = ProgramDownloadUrl + '#_Changelog';
 
+  // Author shown in the About window. The localization credit is in the language files (about.localizationCompany).
+  // Autor im Fenster "Über dieses Programm". Die Angabe zur Übersetzung steht in den Sprachdateien (about.localizationCompany).
+  AboutAuthorName = 'Ralf-Peter Kleinert';
+  AboutAuthorCompany = '#ComputerRalle / DIGITAL-easy';
+
 function ServerComposeProjectOrDefault(const Value: string): string;
 function InstallationFolderUnderParent(const ParentFolder: string): string;
 function DefaultInstallationFolder: string;
@@ -150,7 +157,7 @@ function NoticeReminderDue(const InstallationDate, LastAccepted, Today: TDateTim
 
 implementation
 
-uses System.SysUtils, System.DateUtils, System.IOUtils, Winapi.Windows;
+uses System.SysUtils, System.DateUtils, System.IOUtils, Winapi.Windows, AppLanguage;
 
 // Use the standard server project when no name has been entered.
 // Ohne eingetragenen Namen das Standardprojekt für den Server verwenden.
@@ -206,7 +213,7 @@ var
   SourcePath, TargetPath, RelativePath, ScriptsFolder, Extension: string;
 begin
   if not System.SysUtils.DirectoryExists(RuntimeFolder) then
-    raise Exception.Create('Der Installationsordner für die Sicherung fehlt.');
+    raise Exception.Create(Tr('file.protectFolderMissing'));
   // Use only local date and time; the user requested no GUID or extra suffix.
   // Nur lokales Datum und Uhrzeit verwenden; Benutzer wünscht keine GUID oder weiteren Zusatz.
   Result := IncludeTrailingPathDelimiter(RuntimeFolder) + 'Eigene Bearbeitungen Backup' +
@@ -214,7 +221,7 @@ begin
   // Never merge into an existing backup created in the same second.
   // Niemals in eine bereits in derselben Sekunde angelegte Sicherung kopieren.
   if System.SysUtils.DirectoryExists(Result) then
-    raise Exception.Create('Dieser Sicherungsordner existiert bereits. Bitte erneut versuchen.');
+    raise Exception.Create(Tr('file.protectFolderExists'));
   TDirectory.CreateDirectory(Result);
   // Copy generated Windows scripts and Compose from the installation root.
   // Erzeugte Windows-Skripte und Compose aus dem Installationsordner kopieren.
@@ -279,28 +286,17 @@ begin
   ScriptFolder := IncludeTrailingPathDelimiter(RuntimeFolder) + PaperlessScriptsFolderName;
   if not System.SysUtils.DirectoryExists(ScriptFolder) then
     if not ForceDirectories(ScriptFolder) then
-      raise Exception.Create('Skriptordner konnte nicht erstellt werden: ' + ScriptFolder);
+      raise Exception.Create(TrFmt('file.scriptFolderFailed', [ScriptFolder]));
   ScriptPath := IncludeTrailingPathDelimiter(ScriptFolder) + PaperlessPreConsumeScriptName;
   if not FileExists(ScriptPath) then
   begin
     // Use Linux LF line endings and no BOM before the shebang.
     // Linux-LF-Zeilenumbrüche und keine BOM vor der Shebang-Zeile verwenden.
-    // Record hook execution using the user-supplied bilingual template.
-    // Hook-Ausführung mit der vorgegebenen zweisprachigen Vorlage protokollieren.
+    // Record hook execution and explain the file in the selected language.
+    // Hook-Ausführung protokollieren und die Datei in der gewählten Sprache erklären.
     TFile.WriteAllBytes(ScriptPath, TEncoding.UTF8.GetBytes(
       '#!/bin/sh' + #10 +
-      '# Pre-consume hook. Add commands before exit 0.' + #10 +
-      '# Hook vor Verarbeitung. Befehle vor exit 0 einfügen.' + #10 +
-      '#' + #10 +
-      '# Wird im Ordner Paperless Backup Programm PG18/scripts die Datei script-test.log mit einem Datumseintrag angelegt,' + #10 +
-      '# nachdem ein Dokument in Paperless importiert wurde, funktioniert die Verarbeitung des scripts' + #10 +
-      '# das master_pre_consume.sh script kann direkt als script für gewünschte Verarbeitungen verwendet werden' + #10 +
-      '# oder es können von diesem script weitere, merhrere scripte aufgerufen werden ' + #10 +
-      '#####################################################################################################################' + #10 +
-      '# If the file script-test.log is created with a timestamp in the Paperless Backup Programm PG18/scripts folder' + #10 +
-      '# after a document has been imported into Paperless, the script processing is working' + #10 +
-      '# The master_pre_consume.sh script can be used directly for desired processing,' + #10 +
-      '# or additional, multiple scripts can be called from this script' + #10 +
+      '# ' + StringReplace(Tr('file.preConsumeHelp'), #10, #10 + '# ', [rfReplaceAll]) + #10 +
       'date -u >> /usr/src/paperless/scripts/script-test.log' + #10 +
       '' + #10 +
       'exit 0' + #10));
@@ -398,7 +394,7 @@ begin
     Folder := Ini.ReadString('Pfade', 'Installationspfad', '').Trim;
     if (Folder = '') or not TPath.IsPathRooted(Folder) or
        not ((Copy(Folder, 2, 2) = ':\') or (Copy(Folder, 1, 2) = '\\')) then
-      raise Exception.Create('Der gespeicherte Installationspfad ist ungültig.');
+      raise Exception.Create(Tr('file.installPathInvalid'));
     Result := ExcludeTrailingPathDelimiter(Folder);
   finally
     Ini.Free;
@@ -412,7 +408,7 @@ var
   Ini: TMemIniFile;
 begin
   if not ForceDirectories(ExtractFilePath(InstallationPathIniFile)) then
-    raise Exception.Create('Der Installationspfad kann nicht gespeichert werden.');
+    raise Exception.Create(Tr('file.installPathNotSaved'));
   Ini := TMemIniFile.Create(InstallationPathIniFile, TEncoding.UTF8);
   try
     Ini.WriteString('Pfade', 'Installationspfad', Folder);

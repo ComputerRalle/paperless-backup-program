@@ -29,10 +29,14 @@ interface
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes, System.Math,
   Vcl.Graphics, Vcl.Imaging.pngimage, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, ShellAPI, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Buttons,
-  System.IOUtils, Vcl.FileCtrl, Vcl.Samples.Spin, System.IniFiles, DateUtils, SetupForm, System.Generics.Collections, System.Generics.Defaults, Vcl.Menus,
+  System.IOUtils, System.Character, Vcl.FileCtrl, Vcl.Samples.Spin, System.IniFiles, DateUtils, SetupForm, System.Generics.Collections, System.Generics.Defaults, Vcl.Menus,
   System.Net.URLClient, System.Net.HttpClient, System.Net.HttpClientComponent, ScriptGenerator, AppConfig, AppLogger, AppDialogs, Crypto, ExternPaperless, BackupRestoreServer;
 
 type
+  // Connection state of the external server, independent of the displayed language.
+  // Verbindungszustand des externen Servers, unabhängig von der angezeigten Sprache.
+  TExternalConnectionState = (ecsUnknown, ecsConnected, ecsDisconnected, ecsNoData, ecsChecking);
+
   TMainformFrm = class(TForm)
     StatusBar1: TStatusBar;
     Panel2: TPanel;
@@ -178,6 +182,10 @@ type
     Web2Lbl: TLabel;
     Label31: TLabel;
     NewsletterLbl: TLabel;
+    AboutLbl: TLabel;
+    LanguageLbl: TLabel;
+    LanguageCombo: TComboBox;
+    LanguageHintLbl: TLabel;
     redis_version_edit: TEdit;
     postgres_version_edit: TEdit;
     Label38: TLabel;
@@ -255,6 +263,8 @@ type
     procedure Web1LblClick(Sender: TObject);
     procedure Web2LblClick(Sender: TObject);
     procedure NewsletterLblClick(Sender: TObject);
+    procedure AboutLblClick(Sender: TObject);
+    procedure LanguageComboChange(Sender: TObject);
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
     procedure StaticText1Click(Sender: TObject);
     procedure CheckBox1Click(Sender: TObject);
@@ -287,6 +297,7 @@ type
     FServerBackupCheckHandle: THandle;
     FServerBackupCheckTimer: TTimer;
     FServerBackupCheckResultPath: string;
+    FServerBackupLogPath: string;
     FStartupCheckHandle: THandle;
     FStartupCheckTimer: TTimer;
     FStartupCheckResultPath: string;
@@ -296,7 +307,10 @@ type
     FStartupCheckOnce: Boolean;
     FStartupInstallHost: string;
     FStartupCheckInvalidated: Boolean;
-    FExternalConnectionHeader: string;
+    FExternalConnectionState: TExternalConnectionState;
+    // Language codes in the order of LanguageCombo.Items.
+    // Sprachcodes in der Reihenfolge von LanguageCombo.Items.
+    FLanguageCodes: TArray<string>;
     FExternalTestTimer: TTimer;
     FExternalTestResultPath: string;
     FExternalTestInvalidated: Boolean;
@@ -319,6 +333,8 @@ type
       Action: TServerBackupAction = sbaCheckSpace; const LocalDownloadFolder: string = '';
       const VersionTags: TArray<string> = nil);
     procedure EndServerBackupCheck;
+    procedure TranslateBackupLogs;
+    procedure RefreshPlannedBackupScript;
     procedure ServerBackupCheckTimerTick(Sender: TObject);
     function ReadNextServerWorkerStatus(const ProgressPath: string): Boolean;
     function ConfirmServerRestore(const BackupFolder: string): Boolean;
@@ -336,6 +352,11 @@ type
     function InstallLocalAfterServer: Boolean;
     procedure UpdateServerBackupButtons;
     procedure UpdateInstallationModeHeaders;
+    procedure ApplyLanguage;
+    procedure UpdateScheduleHints;
+    procedure FillLanguageList;
+    procedure ApplyStartLanguage;
+    function ChooseFirstLanguage: Boolean;
     procedure CaptureVersionSnapshot;
     function VersionsChanged: Boolean;
     procedure LoadVersionsForMode(ExternalMode: Boolean; DefaultsOnly: Boolean = False);
@@ -408,7 +429,7 @@ var
 
 implementation
 
-uses ExternalStartupCheck;
+uses ExternalStartupCheck, AppLanguage, ScriptMessages;
 {$R *.dfm}
 // Eine erzeugte Skriptdatei im Windows-Dateisystem als versteckt markieren.
 procedure MarkGeneratedScriptHidden(const ScriptPath: string);
@@ -553,13 +574,13 @@ function EstimateRestoreDurationText(const SizeBytes: Int64): string;
 var
   Minutes: Integer;
 begin
-  Result := 'unbekannt';
+  Result := 'unknown';
   if SizeBytes <= 0 then Exit;
   Minutes := Ceil(EstimateRestoreDurationSeconds(SizeBytes) / 60.0);
   if Minutes < 60 then
-    Result := 'ca. ' + IntToStr(Minutes) + ' Minuten'
+    Result := 'about ' + IntToStr(Minutes) + ' minutes'
   else
-    Result := Format('ca. %d Std. %d Min.', [Minutes div 60, Minutes mod 60]);
+    Result := Format('about %d h %d min', [Minutes div 60, Minutes mod 60]);
 end;
 // Read only an unambiguous literal Compose key; do not interpret YAML or Compose interpolation.
 // Nur einen eindeutigen literalen Compose-Schlüssel lesen; keine YAML- oder Compose-Ausdrücke interpretieren.
@@ -624,16 +645,13 @@ begin
       LogWarning('Paperless secret key backup file is missing or cannot be read.');
       if ProtectedCompose then
       begin
-        if CenteredMessageDlg('Es gibt ein Problem mit der Schlüsseldatei. Das Backup kann dennoch wiederhergestellt werden.' +
-          sLineBreak + sLineBreak + 'Die Compose-Datei ist geschützt. Es gilt deren Schlüssel.' +
-          sLineBreak + 'Wollen Sie das Backup wiederherstellen?', mtWarning, [mbYes, mbNo], 0) <> mrYes then
+        if CenteredMessageDlg(Tr('restore.keyProblemProtected'), mtWarning, [mbYes, mbNo], 0) <> mrYes then
         begin
           Cancelled := True;
           Exit;
         end;
       end
-      else if CenteredMessageDlg('Es gibt ein Problem mit der Schlüsseldatei. Das Backup kann dennoch wiederhergestellt werden.' +
-        sLineBreak + sLineBreak + 'Wollen Sie das Backup mit dem Legacy-Schlüssel wiederherstellen?',
+      else if CenteredMessageDlg(Tr('restore.keyProblemLegacy'),
         mtWarning, [mbYes, mbNo], 0) <> mrYes then
       begin
         Cancelled := True;
@@ -646,14 +664,13 @@ begin
       ComposeKey := ReadLiteralComposeSecretKey(ProtectedComposePath);
       if ComposeKey = '' then
       begin
-        CenteredShowMessage('Der Schlüssel der geschützten Compose-Datei konnte nicht eindeutig gelesen werden. Die Datei bleibt unverändert; die Wiederherstellung wird fortgesetzt.');
+        CenteredShowMessage(Tr('restore.keyAmbiguous'));
         Exit;
       end;
       if ComposeKey <> '' then
       begin
         if (not KeyProblem) and (ComposeKey <> SecretKey) then
-          if CenteredMessageDlg('Der Schlüssel aus dem Backup weicht vom Schlüssel der gesperrten Compose-Datei ab. Daher wird der Schlüssel aus der Compose-Datei verwendet.' +
-            sLineBreak + sLineBreak + 'Wollen Sie das Backup wiederherstellen?', mtWarning, [mbYes, mbNo], 0) <> mrYes then
+          if CenteredMessageDlg(Tr('restore.keyDiffers'), mtWarning, [mbYes, mbNo], 0) <> mrYes then
           begin
             Cancelled := True;
             Exit;
@@ -668,8 +685,7 @@ begin
     on E: Exception do
     begin
       LogWarning('Paperless secret key preparation failed.');
-      if CenteredMessageDlg('Der Schlüssel konnte nicht vorbereitet werden. Die Wiederherstellung kann mit der vorhandenen Konfiguration fortgesetzt werden.' +
-        sLineBreak + sLineBreak + 'Wollen Sie das Backup dennoch wiederherstellen?',
+      if CenteredMessageDlg(Tr('restore.keyNotPrepared'),
         mtWarning, [mbYes, mbNo], 0) <> mrYes then
         Cancelled := True;
       Result := False;
@@ -708,7 +724,7 @@ var
   Comparison: Integer;
 begin
   ProgramVersion := GetExeVersion;
-  ProgramUpdateLbl.Caption := 'Update-Status unbekannt';
+  ProgramUpdateLbl.Caption := Tr('main.update.unknown');
   LogInfo('Checking program update. Current version: ' + ProgramVersion);
   try
     ResponseStream := TStringStream.Create;
@@ -721,10 +737,10 @@ begin
       try
         Lines.LoadFromStream(ResponseStream, TEncoding.UTF8);
         if Lines.Count = 0 then
-          raise Exception.Create('Die Versionsdatei ist leer.');
+          raise Exception.Create('The version file is empty.');
         DownloadVersion := Trim(Lines[0]);
         if not TryCompareProgramVersions(DownloadVersion, ProgramVersion, Comparison) then
-          raise Exception.Create('Ungültige Versionsangabe.');
+          raise Exception.Create('Invalid version number.');
       finally
         Lines.Free;
       end;
@@ -745,13 +761,13 @@ begin
   ProgramUpdateLbl.Font.Color := clYellow;
   if Comparison > 0 then
   begin
-    ProgramUpdateLbl.Caption := 'Update vorhanden - hier klicken';
+    ProgramUpdateLbl.Caption := Tr('main.update.available');
     ProgramUpdateLbl.Font.Style := [fsBold];
     LogInfo('Program update available: ' + DownloadVersion);
   end
   else
   begin
-    ProgramUpdateLbl.Caption := 'Programm aktuell';
+    ProgramUpdateLbl.Caption := Tr('main.update.current');
     LogInfo('Program is up to date.');
   end;
 end;
@@ -850,7 +866,7 @@ begin
   if Assigned(SetupFrm) then
   begin
     SetupFrm.InstallLbl.Visible := True;
-    SetupFrm.InstallLbl.Caption := 'Installation wird abgebrochen. Bitte warten ...';
+    SetupFrm.InstallLbl.Caption := Tr('status.installCancelling');
     SetupFrm.InstallationCancelBtn.Enabled := False;
     Application.ProcessMessages;
   end;
@@ -889,7 +905,8 @@ begin
       (ChildControl is TCheckBox) or
       (ChildControl is TEdit) or
       (ChildControl is TSpinEdit) or
-      (ChildControl is TRadioGroup);
+      (ChildControl is TRadioGroup) or
+      (ChildControl = LanguageCombo);
     if ShouldDisable and (ChildControl <> BuyMeACoffeBtn) then
     begin
       if not ScriptBusyControlStates.ContainsKey(ChildControl) then
@@ -937,6 +954,46 @@ end;
 function TMainformFrm.PowerShellQuote(const Value: string): string;
 begin
   Result := '''' + StringReplace(Value, '''', '''''', [rfReplaceAll]) + '''';
+end;
+// Translate the German lines that scripts of older program versions wrote to the backup logs.
+// Die deutschen Zeilen übersetzen, die Skripte älterer Programmversionen in die Backup-Protokolle geschrieben haben.
+procedure TMainformFrm.TranslateBackupLogs;
+begin
+  TranslateScriptLogFile(IncludeTrailingPathDelimiter(AppDataFolder) + ManualBackupLogFileName);
+  TranslateScriptLogFile(IncludeTrailingPathDelimiter(AppDataFolder) + PlannedBackupLogFileName);
+end;
+// Bring an existing planned script to the current script version and language before its next run.
+// It runs without this program, so its texts are fixed when it is written.
+// Ein vorhandenes geplantes Skript vor dem nächsten Lauf auf die aktuelle Skriptversion und Sprache bringen.
+// Es läuft ohne dieses Programm, daher stehen seine Texte beim Schreiben fest.
+procedure TMainformFrm.RefreshPlannedBackupScript;
+var
+  Ini: TAppSettingsIni;
+  ComposeFile, PlannedScript, Header: string;
+begin
+  if not LocalInstallationSelected or ExternalInstallationSelected or not InstallationPathReady then Exit;
+  Ini := TAppSettingsIni.Create(IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName);
+  try
+    ComposeFile := Ini.ReadString('Pfade', 'DockerComposePfad', '').Trim;
+  finally
+    Ini.Free;
+  end;
+  if (ComposeFile <> '') and System.SysUtils.DirectoryExists(ComposeFile) then
+    ComposeFile := TPath.Combine(ComposeFile, DockerComposeFileName);
+  if not FileExists(ComposeFile) then Exit;
+  PlannedScript := TPath.Combine(ExtractFilePath(ComposeFile), 'paperless-backup-geplant.ps1');
+  if not FileExists(PlannedScript) then Exit;
+  try
+    Header := LocalBackupScriptHeader + sLineBreak;
+    if not TFile.ReadAllText(PlannedScript, TEncoding.UTF8).StartsWith(Header) then
+      CreateBackupPlanScript(ComposeFile);
+  except
+    on E: Exception do
+    begin
+      LogWarning('Planned backup script could not be refreshed: ' + E.Message);
+      CenteredShowMessage(TrFmt('schedule.taskScriptNotUpdated', [E.Message]));
+    end;
+  end;
 end;
 // Leert die temporäre Statusdatei vor dem Skriptlauf, damit keine Zeile eines vorherigen Laufs angezeigt wird.
 function TMainformFrm.PrepareScriptOutputLog: string;
@@ -1000,47 +1057,19 @@ end;
 // Show only known, non-sensitive failure descriptions from the script marker.
 // Nur bekannte, nicht vertrauliche Fehlerbeschreibungen aus der Skriptmarkierung anzeigen.
 function TMainformFrm.ScriptFailureMessage(const OutputLogPath: string; ExitCode: DWORD): string;
-const
-  Marker = 'PAPERLESS_FEHLER: ';
-  KnownErrors: array[0..29] of string = (
-    'Fehler beim Sichern von data', 'Fehler beim Sichern von db_data',
-    'Fehler beim Sichern von export', 'Fehler beim Sichern von media',
-    'Fehler beim Wiederherstellen von data', 'Fehler beim Wiederherstellen von media',
-    'Fehler beim Wiederherstellen von export', 'Fehler beim Erstellen des UTF-8-PostgreSQL-Dumps im Container.',
-    'Fehler beim Kopieren des PostgreSQL-Dumps in den Backupordner.', 'Fehler beim Stoppen der Container.',
-    'Fehler beim Starten der Container.', 'Fehler beim Starten von Datenbank und Broker.',
-    'Fehler beim Zurücksetzen des public Schemas.', 'Fehler beim Wiederherstellen der PostgreSQL-Datenbank.',
-    'Migrationsstand konnte nicht gelesen werden.', 'Erforderlicher Migrationsstand nicht erreicht. Paperless bleibt gestoppt.',
-    'Unbekannter Paperless-Migrationsstand. Abbruch.', 'Migration auf die Zielversion fehlgeschlagen.',
-    'Fehler beim Bereinigen nicht verwendeter Volumes.', 'Fehler beim Bereinigen nicht verwendeter Docker-Images.',
-    'Docker Engine ist nicht erreichbar.', 'Docker Compose ist nicht verfügbar.',
-    'Die Compose-Konfiguration ist ungültig.', 'Benötigte Datei fehlt:',
-    'Containerstart fehlgeschlagen.', 'Skript-Ausführungsrechte konnten nicht gesetzt werden.',
-    'Fehler beim Herunterladen aktualisierter Images.', 'Fehler beim Aktualisieren der PostgreSQL Collation Version.',
-    'PostgreSQL wurde innerhalb von 120 Sekunden nicht bereit.', 'Fehler: Datenbank-Dump fehlt:');
 var
-  Line, Detail, Known: string;
+  ErrorKey: string;
+  IsFailure: Boolean;
 begin
-  Result := 'Der Vorgang ist fehlgeschlagen. Fehlercode: ' + IntToStr(ExitCode);
-  Line := ReadLastScriptOutputLine(OutputLogPath, '');
-  if not Line.StartsWith(Marker) then
-    Exit(Result + sLineBreak + 'Die genaue Ursache konnte nicht ermittelt werden.');
-  Detail := Copy(Line, Length(Marker) + 1, MaxInt);
-  // Match messages from scripts generated before the spelling correction.
-  // Meldungen aus älteren Skripten für die Anzeige vereinheitlichen.
-  Detail := Detail.Replace('Fehler beim Zuruecksetzen des public Schemas.',
-    'Fehler beim Zurücksetzen des public Schemas.');
-  Detail := Detail.Replace('Skript-Ausfuehrungsrechte konnten nicht gesetzt werden.',
-    'Skript-Ausführungsrechte konnten nicht gesetzt werden.');
-  for Known in KnownErrors do
-    if Detail.StartsWith(Known) then
-    begin
-      Result := Result + sLineBreak + sLineBreak + Known;
-      if IsBackup or IsUpdate or PaperlessUpdate or IsRestoreApplyingSettings then
-        Result := Result + sLineBreak + sLineBreak + 'Paperless ist möglicherweise gestoppt. Bitte prüfen Sie den Zustand der Container.';
-      Exit;
-    end;
-  Result := Result + sLineBreak + 'Die genaue Ursache konnte nicht sicher ermittelt werden.';
+  Result := TrFmt('script.failed', [IntToStr(ExitCode)]);
+  ErrorKey := ScriptErrorKey(ReadLastScriptOutputLine(OutputLogPath, ''), IsFailure);
+  if not IsFailure then
+    Exit(Result + sLineBreak + Tr('script.causeUnknown'));
+  if ErrorKey = '' then
+    Exit(Result + sLineBreak + Tr('script.causeUncertain'));
+  Result := Result + sLineBreak + sLineBreak + Tr(ErrorKey);
+  if IsBackup or IsUpdate or PaperlessUpdate or IsRestoreApplyingSettings then
+    Result := Result + sLineBreak + sLineBreak + Tr('script.maybeStopped');
 end;
 // Shorten long script status texts for the label.
 // Lange Skriptstatus-Texte für das Label kürzen.
@@ -1059,17 +1088,21 @@ var
 begin
   Text := StatusText.Trim;
   if Text = '' then
-    Exit('Installation läuft. Bitte warten ...');
+    Exit(Tr('status.installRunning'));
+  // Do not search the program's own translated text for Docker keywords.
+  // Den eigenen übersetzten Text nicht nach Docker-Begriffen durchsuchen.
+  if Text = Tr('status.installStarting') then
+    Exit(Text);
   if Text.Contains('Pulling') or Text.Contains('Downloading') or Text.Contains('Extracting') or Text.Contains('Download complete') then
-    Result := 'Docker-Images werden geladen: ' + Text
+    Result := TrFmt('status.imagesLoading', [Text])
   else if Text.Contains('Pulled') or Text.Contains('Downloaded newer image') then
-    Result := 'Docker-Image geladen: ' + Text
+    Result := TrFmt('status.imageLoaded', [Text])
   else if Text.Contains('Creating') or Text.Contains('Created') then
-    Result := 'Container werden erstellt: ' + Text
+    Result := TrFmt('status.containersCreating', [Text])
   else if Text.Contains('Starting') or Text.Contains('Started') or Text.Contains('Running') then
-    Result := 'Container werden gestartet: ' + Text
+    Result := TrFmt('status.containersStarting', [Text])
   else
-    Result := Text;
+    Result := TranslateScriptText(Text);
   Result := ShortenScriptStatusText(Result);
 end;
 // Estimate install progress from Docker Compose status lines.
@@ -1082,7 +1115,7 @@ begin
   Result := CurrentPosition;
   if Result < 5 then
     Result := 5;
-  if Text = '' then Exit;
+  if (Text = '') or (StatusText = Tr('status.installStarting')) then Exit;
   if Text.Contains('pulling') then
     Result := Max(Result, 12);
   if Text.Contains('waiting') then
@@ -1105,8 +1138,6 @@ begin
     Result := Max(Result, 90);
   if Text.Contains('started') or Text.Contains('running') then
     Result := Max(Result, 95);
-  if Text.Contains('systeme starten') then
-    Result := Max(Result, 96);
   if Result > 96 then
     Result := 96;
 end;
@@ -1157,38 +1188,38 @@ begin
   if FServerBackupProgressActive then
   begin
     if FServerBackupAction = sbaInstallPaperless then
-      Result := 'Paperless wird auf dem Server installiert. Bitte warten ...'
+      Result := Tr('status.server.installing')
     else if FServerBackupAction = sbaUpdateVersions then
-      Result := 'Paperless-Server wird aktualisiert. Bitte warten ...'
+      Result := Tr('status.server.updating')
     else if FServerBackupAction = sbaDownloadBackup then
-      Result := 'Backup wird heruntergeladen. Bitte warten ...'
+      Result := Tr('status.server.downloading')
     else if FServerBackupAction = sbaUploadBackup then
-      Result := 'Backup wird zum Server gesendet. Bitte warten ...'
+      Result := Tr('status.server.uploading')
     else if FServerBackupAction in [sbaListBackups, sbaListRestoreBackups] then
-      Result := 'Server-Backups werden gesucht. Bitte warten ...'
+      Result := Tr('status.server.searching')
     else if FServerBackupAction = sbaStartRestore then
-      Result := 'Server-Wiederherstellung läuft. Bitte warten ...'
+      Result := Tr('status.server.restoring')
     else if FServerBackupAction = sbaWatchRestore then
-      Result := 'Status der Server-Wiederherstellung wird abgefragt. Bitte warten ...'
+      Result := Tr('status.server.restoreQuery')
     else
-      Result := 'Server-Backup läuft. Bitte warten ...';
+      Result := Tr('status.server.backupRunning');
   end
-  else if StatusText.Contains('Mail-Einstellungen') then
-    Result := 'Mail-Einstellungen werden angewendet. Bitte warten ...'
+  else if StatusText = Tr('status.mailApplying') then
+    Result := Tr('status.mailApplying')
   else if IsBackup then
-    Result := 'Backup läuft. Bitte warten ...'
+    Result := Tr('status.backupRunning')
   else if IsRestoreApplyingSettings then
-    Result := 'Wiederherstellung läuft. Bitte warten ...'
-  else if IsUpdate or PaperlessUpdate or StatusText.Contains('Update') then
+    Result := Tr('status.restoreRunning')
+  else if IsUpdate or PaperlessUpdate or (StatusText = Tr('status.updateStarting')) then
     // Show the update installation status for the settings update workflow.
     // Beim Update über die Einstellungen den passenden Installationsstatus anzeigen.
-    Result := 'Update wird installiert. Bitte warten ...'
+    Result := Tr('status.updateInstalling')
   else if IsPaperlessInstallation then
-    Result := 'Installation läuft. Bitte warten ...'
-  else if StatusText.Contains('Neustart') then
-    Result := 'Neustart läuft. Bitte warten ...'
+    Result := Tr('status.installRunning')
+  else if StatusText = Tr('status.restartStarting') then
+    Result := Tr('status.restartRunning')
   else
-    Result := 'Wiederherstellung läuft. Bitte warten ...';
+    Result := Tr('status.restoreRunning');
 end;
 // Die Statusanzeige für laufende Skripte in der Anwendung vorbereiten.
 procedure TMainformFrm.PrepareScriptProgress(const StatusText: string);
@@ -1257,11 +1288,11 @@ begin
      ((RestoreEstimateText.Trim <> '') or IsRestoreApplyingSettings) then
   begin
     ProgressBar1.Position := ApproximateRestoreProgressPercent;
-    BackupWiederherProgNeuStartLbl.Caption := StatusText.Trim;
+    BackupWiederherProgNeuStartLbl.Caption := TranslateScriptText(StatusText.Trim);
   end
   else
   begin
-    BackupWiederherProgNeuStartLbl.Caption := StatusText.Trim;
+    BackupWiederherProgNeuStartLbl.Caption := TranslateScriptText(StatusText.Trim);
     if ProgressBar1.Position >= ProgressBar1.Max then
       ProgressBar1.Position := ProgressBar1.Min
     else
@@ -1297,7 +1328,7 @@ begin
   end;
   BackupWiederherProgNeuStartLbl.Visible := True;
   if Success and RestoreProgress then
-    BackupWiederherProgNeuStartLbl.Caption := 'Wiederherstellung wird abgeschlossen. Bitte warten ...'
+    BackupWiederherProgNeuStartLbl.Caption := Tr('status.restoreFinishing')
   else
     BackupWiederherProgNeuStartLbl.Caption := StatusText.Trim;
   if Success then
@@ -1350,10 +1381,9 @@ begin
   SourceEnvPath := IncludeTrailingPathDelimiter(AppDataFolder) + EmailEnvFileName;
   if not FileExists(SourceEnvPath) then Exit;
   PasswordResult := RequestPasswordDialog(
-    'Mail-Einstellungen verschlüsseln',
-    'Die Datei email-versand.env enthält Mailkontodaten und wird für das Backup verschlüsselt.' + sLineBreak + sLineBreak +
-    'Bitte bewahren Sie Ihr Passwort sicher auf, z.B. in KeePass. Wenn Sie das Passwort verlieren, kann die Mail-Einstellungsdatei nicht wiederhergestellt werden.',
-    True, Password, 'Backup ohne Mail-Einstellungen durchführen');
+    Tr('backup.mail.encryptTitle'),
+    Tr('backup.mail.encryptPrompt'),
+    True, Password, Tr('backup.mail.skip'));
   if PasswordResult = mrIgnore then
   begin
     LogInfo('Encrypted email env backup skipped by user.');
@@ -1374,8 +1404,7 @@ begin
       begin
         System.SysUtils.DeleteFile(EncryptedMailPath);
         EncryptedMailPath := '';
-        Result := CenteredMessageDlg('Mail-Einstellungen konnten nicht verschlüsselt oder gespeichert werden: ' +
-          E.Message + sLineBreak + 'Backup ohne Mail-Einstellungen fortsetzen?', mtWarning, [mbYes, mbNo], 0) = mrYes;
+        Result := CenteredMessageDlg(TrFmt('backup.mail.encryptFailed', [E.Message]), mtWarning, [mbYes, mbNo], 0) = mrYes;
       end;
     end;
   finally
@@ -1398,20 +1427,19 @@ begin
     Exit;
   end;
   PasswordResult := RequestPasswordOrSkipDialog(
-    'Mail-Einstellungen wiederherstellen',
-    'Im Backup wurde eine verschlüsselte Mail-Einstellungsdatei gefunden.' + sLineBreak + sLineBreak +
-    'Bitte geben Sie das Passwort ein. Wenn Sie das Passwort verlieren, kann die Mail-Einstellungsdatei nicht wiederhergestellt werden.',
-    'Ohne Mail wiederherstellen',
+    Tr('restore.mail.title'),
+    Tr('restore.mail.prompt'),
+    Tr('restore.mail.skip'),
     Password);
   if PasswordResult = mrIgnore then
   begin
-    CenteredShowMessage('Wiederherstellung wird ohne Mail-Einstellungen fortgesetzt.');
+    CenteredShowMessage(Tr('restore.mail.continueWithout'));
     LogInfo('Encrypted email env restore skipped by user.');
     Exit;
   end;
   if PasswordResult <> mrOk then
   begin
-    CenteredShowMessage('Wiederherstellung abgebrochen.');
+    CenteredShowMessage(Tr('restore.cancelled'));
     Exit(False);
   end;
   try
@@ -1422,15 +1450,15 @@ begin
     begin
       LogWarning('Encrypted email env restore failed: ' + E.Message);
       if CenteredMessageDlg(
-        'Passwort falsch. Paperless ohne Maileinstellungen wiederherstellen?',
+        Tr('restore.mail.wrongPassword'),
         mtConfirmation,
         [mbYes, mbNo],
         0) = mrYes then
       begin
-        CenteredShowMessage('Wiederherstellung wird ohne Mail-Einstellungen fortgesetzt.');
+        CenteredShowMessage(Tr('restore.mail.continueWithout'));
         Exit;
       end;
-      CenteredShowMessage('Wiederherstellung abgebrochen.');
+      CenteredShowMessage(Tr('restore.cancelled'));
       Result := False;
     end;
   end;
@@ -1453,7 +1481,7 @@ begin
   FRestoreLegacyNames := False;
   if not System.SysUtils.DirectoryExists(BackupFolder) then
   begin
-    CenteredShowMessage('Der gewählte Backup-Ordner existiert nicht.');
+    CenteredShowMessage(Tr('restore.folderMissing'));
     LogWarning('Restore precheck failed. Backup folder does not exist: ' + BackupFolder);
     Exit;
   end;
@@ -1472,8 +1500,7 @@ begin
          FileExists(BasePath + 'paperless-ngx_export.tar.gz') then
       begin
         if CenteredMessageDlg(
-          'Dieses Backup stammt aus einer älteren Paperless-Version mit der PostgreSQL-Datenbank 17.' +
-          sLineBreak + sLineBreak + 'Dennoch einspielen?',
+          Tr('restore.oldVersion'),
           mtConfirmation, [mbYes, mbNo], 0) = mrYes then
         begin
           FRestoreLegacyNames := True;
@@ -1482,8 +1509,7 @@ begin
         end;
         Exit;
       end;
-      CenteredShowMessage('Der gewählte Backup-Ordner ist unvollständig. Die Wiederherstellung wurde nicht gestartet.' +
-        sLineBreak + sLineBreak + 'Fehlende Dateien:' + sLineBreak + MissingFiles.Text);
+      CenteredShowMessage(TrFmt('restore.folderIncomplete', [MissingFiles.Text]));
       LogWarning('Restore precheck failed. Missing files in "' + BackupFolder + '": ' + StringReplace(MissingFiles.CommaText, ',', ', ', [rfReplaceAll]));
       Exit;
     end;
@@ -1516,7 +1542,7 @@ var
 begin
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   // Ignore programmatic changes while restoring saved or rejected selections.
@@ -1527,17 +1553,7 @@ begin
     // Explain the backup destination before unlocking or copying custom files.
     // Sicherungsziel vor dem Entsperren oder Kopieren eigener Dateien erläutern.
     if CenteredMessageDlg(
-      'Beim Aufheben des Compose-Schutzes werden vorhandene Compose-Dateien, ' +
-      'Skriptdateien im Installationsordner und der Ordner scripts gesichert.' +
-      sLineBreak + sLineBreak +
-      'Das Backup wird in einem eigenen Unterordner dieses Ordners abgelegt:' + sLineBreak +
-      IncludeTrailingPathDelimiter(AppDataFolder) + 'Eigene Bearbeitungen Backup' +
-      sLineBreak + sLineBreak +
-      'Ältere Sicherungen bleiben erhalten.' +
-      sLineBreak + sLineBreak +
-      'Nach erfolgreicher Sicherung und „Einstellungen Speichern“ kann das Programm die ' +
-      'Compose-Datei wieder überschreiben.' + sLineBreak + sLineBreak +
-      'Möchten Sie die Dateien sichern und den Compose-Schutz aufheben?',
+      TrFmt('settings.unprotect.confirm', [IncludeTrailingPathDelimiter(AppDataFolder)]),
       mtWarning, [mbYes, mbNo], 0) <> mrYes then
     begin
       FLoadingCustomFileProtection := True;
@@ -1565,31 +1581,20 @@ begin
           FLoadingCustomFileProtection := False;
         end;
         UpdateComposeProtectionControls;
-        CenteredMessageDlg('Die eigenen Bearbeitungen konnten nicht vollständig gesichert werden.' +
-          sLineBreak + 'Die Sperre bleibt aktiviert.' + sLineBreak + sLineBreak + E.Message,
+        CenteredMessageDlg(TrFmt('settings.unprotect.failed', [E.Message]),
           mtError, [mbOK], 0);
         Exit;
       end;
     end;
     // Copying itself does not persist the unlocked state or start Docker.
     // Das Kopieren speichert die Freigabe noch nicht und startet Docker nicht.
-    CenteredMessageDlg('Die vorhandenen Dateien wurden gesichert unter:' + sLineBreak +
-      BackupFolder + sLineBreak + sLineBreak +
-      'Mit „Einstellungen Speichern“ übernehmen Sie die aufgehobene Sperre.',
+    CenteredMessageDlg(TrFmt('settings.unprotect.done', [BackupFolder]),
       mtInformation, [mbOK], 0);
     UpdateComposeProtectionControls;
     Exit;
   end;
   if CenteredMessageDlg(
-    'Eine vorhandene Compose-Datei wird vom Programm nicht mehr überschrieben. ' +
-    'Änderungen an Einstellungen und Imageversionen müssen Sie dort selbst eintragen.' +
-    sLineBreak + sLineBreak +
-    'Vom Programm erzeugte Skripte werden weiterhin aktualisiert. Vorhandene eigene ' +
-    'Dateien im Ordner scripts bleiben wie bisher erhalten.' + sLineBreak + sLineBreak +
-    'Beim Entfernen der Sperre werden Compose-Dateien, Skripte im Installationsordner ' +
-    'und der Ordner scripts zunächst gesichert. Die Auswahl wird mit ' +
-    '„Einstellungen Speichern“ übernommen.' + sLineBreak + sLineBreak +
-    'Möchten Sie die Compose-Datei für eigene Bearbeitung sperren?',
+    Tr('settings.protect.confirm'),
     mtWarning, [mbYes, mbNo], 0) <> mrYes then
   begin
     // Declining activation is not an unlock and must not create a backup.
@@ -1632,15 +1637,16 @@ begin
   UpdateServerBackupButtons;
   if ExternalInstallationSelected then
   begin
-    HeaderText := 'Paperless Backup Programm - Server';
-    if (FExternalConnectionHeader = 'verbunden') or
-       (FExternalConnectionHeader = 'nicht verbunden') then
-      HeaderText := HeaderText + ' ' + FExternalConnectionHeader
-    else if FExternalConnectionHeader <> '' then
-      HeaderText := HeaderText + ' - ' + FExternalConnectionHeader;
+    HeaderText := Tr('header.server');
+    case FExternalConnectionState of
+      ecsConnected: HeaderText := HeaderText + ' ' + Tr('connection.header.connected');
+      ecsDisconnected: HeaderText := HeaderText + ' ' + Tr('connection.header.disconnected');
+      ecsNoData: HeaderText := HeaderText + ' - ' + Tr('connection.header.noData');
+      ecsChecking: HeaderText := HeaderText + ' - ' + Tr('connection.header.checking');
+    end;
   end
   else
-    HeaderText := 'Paperless Backup Programm - Lokal';
+    HeaderText := Tr('header.local');
   Label1.Caption := HeaderText;
   Label8.Caption := HeaderText;
   Label5.Caption := HeaderText;
@@ -1671,7 +1677,7 @@ begin
     FLocalStartupPending := True;
   end
   else if not SameText(Mode, 'Lokal') then
-    raise Exception.Create('Unbekannte Betriebsart in der Einstellungen.ini.');
+    raise Exception.Create(Tr('settings.mode.unknown'));
 end;
 
 // Keep installation history separate from the selected operating mode.
@@ -1712,10 +1718,7 @@ var
   I: Integer;
 begin
   Result := False;
-  if CenteredMessageDlg('Es wurde keine vollständige lokale Paperless-Installation gefunden.' +
-    sLineBreak + sLineBreak + 'Möchten Sie Paperless jetzt zusätzlich auf diesem Computer installieren?' +
-    sLineBreak + 'Dafür muss Docker Desktop installiert und gestartet sein.' +
-    sLineBreak + 'Ihre Servereinstellungen bleiben erhalten.', mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
+  if CenteredMessageDlg(Tr('settings.mode.installLocal'), mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
   Values[0] := paperless_version_edit.Text;
   Values[1] := redis_version_edit.Text;
   Values[2] := postgres_version_edit.Text;
@@ -1820,7 +1823,7 @@ var
   LocalCompose, Installed: string;
 begin
   if not InstallationPathReady or not System.SysUtils.DirectoryExists(AppDataFolder) then
-    raise Exception.Create('Der lokale Installationsordner ist nicht verfügbar.');
+    raise Exception.Create(Tr('settings.mode.localFolderMissing'));
   Ini := TAppSettingsIni.Create(IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName);
   try
     Installed := Ini.ReadString('Einrichtung', 'Lokale Installation abgeschlossen',
@@ -1833,18 +1836,18 @@ begin
      FileExists(IncludeTrailingPathDelimiter(AppDataFolder) + ComposePathFileName) or
      FileExists(IncludeTrailingPathDelimiter(AppDataFolder) + BackupTargetFileName) or
      FileExists(IncludeTrailingPathDelimiter(AppDataFolder) + InstallationCompletedFileName) then
-    raise Exception.Create('Die lokale Installation benötigt eine gesonderte Startvorbereitung. Der Wechsel wurde abgebrochen.');
+    raise Exception.Create(Tr('settings.mode.localNeedsPreparation'));
   if (LocalCompose = '') or not FileExists(LocalCompose) then
-    raise Exception.Create('Die lokale Compose-Datei wurde nicht gefunden.');
+    raise Exception.Create(Tr('settings.mode.localComposeMissing'));
   InitLogger(AppDataFolder);
   EnsurePaperlessScripts(AppDataFolder);
   if not System.SysUtils.DirectoryExists(PaperlessInput) and
      not System.SysUtils.ForceDirectories(PaperlessInput) then
-    raise Exception.Create('Der lokale Eingabeordner konnte nicht angelegt werden.');
+    raise Exception.Create(Tr('settings.mode.inputFolderFailed'));
   DefaultFolder := IncludeTrailingPathDelimiter(GetEnvironmentVariable('USERPROFILE')) + 'Desktop\' + PaperlessBackupFolderName;
   if not System.SysUtils.DirectoryExists(DefaultFolder) and
      not System.SysUtils.ForceDirectories(DefaultFolder) then
-    raise Exception.Create('Der lokale Backupordner konnte nicht angelegt werden.');
+    raise Exception.Create(Tr('settings.mode.backupFolderFailed'));
   SaveEmptyEnvFile;
   ComposePath := LocalCompose;
   NewComposePath := LocalCompose;
@@ -1977,7 +1980,7 @@ begin
     finally
       FChangingInstallationMode := False;
     end;
-    CenteredShowMessage('Bitte warten Sie, bis der laufende Vorgang abgeschlossen ist.');
+    CenteredShowMessage(Tr('common.operationRunning'));
     Exit;
   end;
   OldValues[0] := paperless_version_edit.Text;
@@ -1991,7 +1994,7 @@ begin
   try
     if VersionsChanged then
     begin
-      Choice := CenteredMessageDlg('Die Imageversionen wurden geändert. Vor dem Wechsel speichern?',
+      Choice := CenteredMessageDlg(Tr('settings.versionsChanged'),
         mtConfirmation, [mbYes, mbNo, mbCancel], 0);
       if (Choice <> mrYes) and (Choice <> mrNo) then
       begin
@@ -2067,7 +2070,7 @@ begin
       FChangingInstallationMode := False;
     end;
     CancelExternalStartupCheck;
-    FExternalConnectionHeader := 'nicht verbunden';
+    FExternalConnectionState := ecsDisconnected;
     if LocalInstallationSelected then FLocalStartupPending := False;
     UpdateInstallationModeHeaders;
     ProtectCustomFilesCB.Enabled := LocalInstallationSelected and not FLocalStartupPending;
@@ -2077,7 +2080,7 @@ begin
     CheckScheduleAllowed;
     SettingsSavedLbl.Visible := False;
     if LocalInstallationSelected and FLocalStartupPending then
-      CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+      CenteredShowMessage(Tr('common.restartForLocal'));
   except
     on E: Exception do
     begin
@@ -2096,7 +2099,7 @@ begin
       finally
         FChangingInstallationMode := False;
       end;
-      CenteredShowMessage('Die Imageversionen konnten nicht gewechselt oder gespeichert werden: ' + E.Message);
+      CenteredShowMessage(TrFmt('settings.versionsFailed', [E.Message]));
     end;
   end;
 end;
@@ -2182,48 +2185,48 @@ begin
      (UseKey and (KeyFile = '')) or
      ((not UseKey) and (ReadServerSecret(SettingsPath, 'Passwort') = '')) then
   begin
-    FExternalConnectionHeader := 'keine Verbindungsdaten';
+    FExternalConnectionState := ecsNoData;
     UpdateInstallationModeHeaders;
     if ConfirmFingerprint then
-      CenteredShowMessage('Bitte zuerst die vollständigen SSH-Zugangsdaten speichern.');
+      CenteredShowMessage(Tr('connection.credentialsMissing'));
     Exit;
   end;
   if not TryStrToInt(PortText, PortNumber) or
      (PortNumber < 1) or (PortNumber > 65535) then
   begin
-    FExternalConnectionHeader := 'nicht verbunden';
+    FExternalConnectionState := ecsDisconnected;
     UpdateInstallationModeHeaders;
-    CenteredShowMessage('Paperless extern: Der gespeicherte SSH-Port ist ungültig.');
+    CenteredShowMessage(Tr('connection.savedPortInvalid'));
     Exit;
   end;
   for Ch in Host do
     if not CharInSet(Ch, ['A'..'Z', 'a'..'z', '0'..'9', '.', '-', ':', '_']) then
     begin
-      FExternalConnectionHeader := 'nicht verbunden';
+      FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
-      CenteredShowMessage('Paperless extern: Der gespeicherte Host ist ungültig.');
+      CenteredShowMessage(Tr('connection.savedHostInvalid'));
       Exit;
     end;
   if Host[1] = '-' then
   begin
-    FExternalConnectionHeader := 'nicht verbunden';
+    FExternalConnectionState := ecsDisconnected;
     UpdateInstallationModeHeaders;
-    CenteredShowMessage('Paperless extern: Der gespeicherte Host ist ungültig.');
+    CenteredShowMessage(Tr('connection.savedHostInvalid'));
     Exit;
   end;
   for Ch in UserName do
     if not CharInSet(Ch, ['A'..'Z', 'a'..'z', '0'..'9', '.', '-', '_']) then
     begin
-      FExternalConnectionHeader := 'nicht verbunden';
+      FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
-      CenteredShowMessage('Paperless extern: Der gespeicherte Benutzername ist ungültig.');
+      CenteredShowMessage(Tr('connection.savedUserInvalid'));
       Exit;
     end;
   if UseKey and not FileExists(KeyFile) then
   begin
-    FExternalConnectionHeader := 'nicht verbunden';
+    FExternalConnectionState := ecsDisconnected;
     UpdateInstallationModeHeaders;
-    CenteredShowMessage('Paperless extern: Die SSH-Key-Datei wurde nicht gefunden.');
+    CenteredShowMessage(Tr('connection.keyFileMissing'));
     Exit;
   end;
   try
@@ -2235,12 +2238,12 @@ begin
       FStartupCheckTimer.OnTimer := StartupCheckTimerTick;
     end;
     FStartupCheckInvalidated := False;
-    FExternalConnectionHeader := 'Verbindung wird geprüft';
+    FExternalConnectionState := ecsChecking;
     UpdateInstallationModeHeaders;
     if ConfirmFingerprint then
-      ExternalConnectionStatusLbl.Caption := 'SSH-Fingerabdruck wird abgefragt ...'
+      ExternalConnectionStatusLbl.Caption := Tr('connection.fingerprintQuery')
     else
-      ExternalConnectionStatusLbl.Caption := 'Verbindung wird getestet ...';
+      ExternalConnectionStatusLbl.Caption := Tr('connection.testing');
     TestExternalConnectionBtn.Enabled := False;
     StartExternalStartupCheck(Host, UserName, PortNumber, KeyFile, SettingsPath,
       Application.ExeName, ComposeFile, UseKey, ConfirmFingerprint,
@@ -2259,11 +2262,11 @@ begin
     begin
       if FStartupCheckHandle <> 0 then CloseHandle(FStartupCheckHandle);
       FStartupCheckHandle := 0;
-      FExternalConnectionHeader := 'nicht verbunden';
+      FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
       TestExternalConnectionBtn.Enabled := True;
-      ExternalConnectionStatusLbl.Caption := 'Verbindung fehlgeschlagen';
-      CenteredShowMessage('Paperless extern: Der Verbindungstest konnte nicht gestartet werden. ' + E.Message);
+      ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
+      CenteredShowMessage(TrFmt('connection.testStartFailed', [E.Message]));
     end;
   end;
 end;
@@ -2312,7 +2315,7 @@ begin
         TFile.Move(DecisionPath + '.tmp', DecisionPath);
       except
         CancelExternalStartupCheck;
-        CenteredShowMessage('Die Auswahl zum SSH-Fingerabdruck konnte nicht übergeben werden.');
+        CenteredShowMessage(Tr('connection.fingerprintPassFailed'));
       end;
     finally
       if not ApplicationClosing then FStartupCheckTimer.Enabled := True;
@@ -2349,12 +2352,12 @@ begin
   end;
   if (TestResult = 'success') or (TestResult = 'save_failed') then
   begin
-    FExternalConnectionHeader := 'verbunden';
-    ExternalConnectionStatusLbl.Caption := 'Verbindung hergestellt (SSH-Test)';
+    FExternalConnectionState := ecsConnected;
+    ExternalConnectionStatusLbl.Caption := Tr('connection.ok');
     if DetectedProject = '*' then
-      ExternalConnectionStatusLbl.Caption := 'Mehrere Compose-Projekte gefunden. Projektnamen bitte prüfen.'
+      ExternalConnectionStatusLbl.Caption := Tr('connection.multipleProjects')
     else if DetectedProject = '?' then
-      ExternalConnectionStatusLbl.Caption := 'SSH verbunden. Compose-Projekte konnten nicht abgefragt werden.'
+      ExternalConnectionStatusLbl.Caption := Tr('connection.projectsUnavailable')
     else if DetectedProject <> '' then
     begin
       for Ch in DetectedProject do
@@ -2381,44 +2384,44 @@ begin
           finally
             ExternalComposeProjectEdit.OnChange := ProjectNameChanged;
           end;
-          ExternalConnectionStatusLbl.Caption := 'Compose-Projekt erkannt: ' + DetectedProject;
+          ExternalConnectionStatusLbl.Caption := TrFmt('connection.projectDetected', [DetectedProject]);
         except
           on E: Exception do
-            CenteredShowMessage('Das erkannte Compose-Projekt konnte nicht gespeichert werden: ' + E.Message);
+            CenteredShowMessage(TrFmt('connection.projectSaveFailed', [E.Message]));
         end;
     end;
     UpdateInstallationModeHeaders;
     if TestResult = 'save_failed' then
-      CenteredShowMessage('Die SSH-Verbindung wurde hergestellt, der Server-Fingerabdruck konnte aber nicht gespeichert werden.')
+      CenteredShowMessage(Tr('connection.fingerprintSaveFailed'))
     else if (InstallHost <> '') and ExternalInstallationSelected then
       ConfirmServerInstallation(InstallHost);
     Exit;
   end;
-  FExternalConnectionHeader := 'nicht verbunden';
-  ExternalConnectionStatusLbl.Caption := 'Verbindung fehlgeschlagen';
+  FExternalConnectionState := ecsDisconnected;
+  ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
   UpdateInstallationModeHeaders;
   if TestResult = 'cancelled' then
-    ExternalConnectionStatusLbl.Caption := 'Verbindungsprüfung abgebrochen'
+    ExternalConnectionStatusLbl.Caption := Tr('connection.checkCancelled')
   else if TestResult = 'unreachable' then
-    CenteredShowMessage('Paperless extern nicht erreichbar.')
+    CenteredShowMessage(Tr('connection.unreachable'))
   else if TestResult = 'auth' then
-    CenteredShowMessage('Paperless extern erreichbar, Anmeldung abgelehnt. Bitte prüfen Sie die Zugangsdaten und die Anmeldeart.')
+    CenteredShowMessage(Tr('connection.loginRejected'))
   else if TestResult = 'changed_host' then
-    CenteredShowMessage('Der gespeicherte Server-Fingerabdruck hat sich geändert. Bitte prüfen Sie den Server-Schlüssel unabhängig. Die Verbindung wurde abgebrochen.')
+    CenteredShowMessage(Tr('connection.fingerprintChanged'))
   else if TestResult = 'fingerprint_tools' then
-    CenteredShowMessage('Der SSH-Fingerabdruck kann nicht ausgewertet werden. Im Windows-OpenSSH-Client fehlt ssh-keygen.exe.')
+    CenteredShowMessage(Tr('connection.keygenMissing'))
   else if TestResult = 'fingerprint_scan' then
-    CenteredShowMessage('Der SSH-Hostschlüssel konnte nicht abgerufen werden. Bitte Serveradresse, SSH-Port und Erreichbarkeit prüfen.')
+    CenteredShowMessage(Tr('connection.hostKeyUnavailable'))
   else if TestResult = 'fingerprint_unreadable' then
-    CenteredShowMessage('Der SSH-Hostschlüssel wurde abgerufen, sein Fingerabdruck konnte aber nicht ausgewertet werden.')
+    CenteredShowMessage(Tr('connection.fingerprintUnreadable'))
   else if TestResult = 'fingerprint_timeout' then
-    CenteredShowMessage('Die Wartezeit für die SSH-Fingerabdruckbestätigung ist abgelaufen.')
+    CenteredShowMessage(Tr('connection.fingerprintTimeout'))
   else if TestResult = 'fingerprint_dialog' then
-    CenteredShowMessage('Die SSH-Fingerabdruckabfrage konnte nicht angezeigt werden.')
+    CenteredShowMessage(Tr('connection.fingerprintDialogFailed'))
   else if (TestResult = 'hostkey') or (TestResult = 'unknown_host') then
-    CenteredShowMessage('Der Server-Fingerabdruck konnte nicht bestätigt werden. Bitte prüfen Sie den Server-Schlüssel.')
+    CenteredShowMessage(Tr('connection.fingerprintUnconfirmed'))
   else
-    CenteredShowMessage('Paperless extern: Der SSH-Verbindungstest ist fehlgeschlagen.');
+    CenteredShowMessage(Tr('connection.sshTestFailed'));
 end;
 
 // Read non-secret settings separately from the protected Windows credentials.
@@ -2450,7 +2453,7 @@ begin
   end;
   if SameText(Auth, 'SSH-Key') then ExternalAuthRadioGroup.ItemIndex := 1
   else if SameText(Auth, 'Passwort') then ExternalAuthRadioGroup.ItemIndex := 0
-  else raise Exception.Create('Unbekannte SSH-Anmeldeart in der Einstellungsdatei.');
+  else raise Exception.Create(Tr('connection.loginMethodUnknown'));
   ExternalAuthRadioGroupClick(nil);
   PasswordValue := ReadServerSecret(SettingsPath, 'Passwort');
   PassphraseValue := ReadServerSecret(SettingsPath, 'Passphrase');
@@ -2465,11 +2468,11 @@ procedure TMainformFrm.ExternalConnectionSettingsChanged(Sender: TObject);
 begin
   FExternalTestInvalidated := True;
   CancelExternalStartupCheck;
-  FExternalConnectionHeader := 'nicht verbunden';
+  FExternalConnectionState := ecsDisconnected;
   if not (csLoading in ComponentState) and Assigned(Label1) and Assigned(Label8) and
      Assigned(Label5) and Assigned(Label2) and Assigned(Label27) and Assigned(Label25) then
     UpdateInstallationModeHeaders;
-  ExternalConnectionStatusLbl.Caption := 'Verbindung nicht getestet';
+  ExternalConnectionStatusLbl.Caption := Tr('connection.notTested');
 end;
 
 // Read the result asynchronously so the visible SSH prompt remains usable.
@@ -2484,7 +2487,7 @@ begin
     FExternalTestTimer.Enabled := False;
     FExternalTestResultPath := '';
     TestExternalConnectionBtn.Enabled := True;
-    ExternalConnectionStatusLbl.Caption := 'Kein Testergebnis - erneut testen';
+    ExternalConnectionStatusLbl.Caption := Tr('connection.noResult');
     Exit;
   end;
   if not FileExists(FExternalTestResultPath) then Exit;
@@ -2496,17 +2499,17 @@ begin
     FExternalTestTimer.Enabled := False;
     TestExternalConnectionBtn.Enabled := True;
     if FExternalTestInvalidated then
-      ExternalConnectionStatusLbl.Caption := 'Serverdaten geändert - erneut testen'
+      ExternalConnectionStatusLbl.Caption := Tr('connection.dataChanged')
     else if TestResult = 'success' then
     begin
-      ExternalConnectionStatusLbl.Caption := 'Verbindung hergestellt (SSH-Test)';
-      FExternalConnectionHeader := 'verbunden';
+      ExternalConnectionStatusLbl.Caption := Tr('connection.ok');
+      FExternalConnectionState := ecsConnected;
       UpdateInstallationModeHeaders;
     end
     else
     begin
-      ExternalConnectionStatusLbl.Caption := 'Verbindung fehlgeschlagen';
-      FExternalConnectionHeader := 'nicht verbunden';
+      ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
+      FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
     end;
   except
@@ -2528,6 +2531,32 @@ var
   Lines: TStringList;
   LaunchResult: HINST;
   Ini: TAppSettingsIni;
+
+  // The text becomes part of a remote shell command: keep only letters, digits and harmless punctuation.
+  // Der Text wird Teil eines Shellbefehls auf dem Server: nur Buchstaben, Ziffern und unkritische Satzzeichen behalten.
+  function RemoteEchoText(const Key: string): string;
+  var
+    Letter: Char;
+  begin
+    Result := '';
+    for Letter in Tr(Key) do
+      if Letter.IsLetterOrDigit or CharInSet(Letter, [' ', ':', '.', ',', '-']) then
+        Result := Result + Letter;
+  end;
+
+  // PowerShell also accepts typographic quotes as string delimiters, so replace them before quoting.
+  // PowerShell akzeptiert auch typografische Anführungszeichen als Begrenzer; daher vor dem Quotieren ersetzen.
+  function ConsoleText(const Key: string; const Suffix: string = ''): string;
+  var
+    I: Integer;
+  begin
+    Result := Tr(Key) + Suffix;
+    for I := 1 to Length(Result) do
+      if (Ord(Result[I]) >= $2018) and (Ord(Result[I]) <= $201B) then
+        Result[I] := #39;
+    Result := PowerShellQuote(Result);
+  end;
+
 begin
   ProgramUpdateLbl.Hide;
   Host := Trim(ExternalHostEdit.Text);
@@ -2538,41 +2567,41 @@ begin
      not TryStrToInt(Trim(ExternalPortEdit.Text), PortNumber) or
      (PortNumber < 1) or (PortNumber > 65535) then
   begin
-    CenteredShowMessage('Bitte Host, SSH-Port (1 bis 65535), Benutzername und Compose-Ordner ausfüllen.');
+    CenteredShowMessage(Tr('server.fieldsMissing'));
     Exit;
   end;
   for Ch in Host do
     if not CharInSet(Ch, ['A'..'Z', 'a'..'z', '0'..'9', '.', '-', ':', '_']) then
     begin
-      CenteredShowMessage('Host oder IP-Adresse enthält ungültige Zeichen.');
+      CenteredShowMessage(Tr('server.hostCharacters'));
       Exit;
     end;
   if Host[1] = '-' then
   begin
-    CenteredShowMessage('Der Host darf nicht mit einem Bindestrich beginnen.');
+    CenteredShowMessage(Tr('server.hostHyphen'));
     Exit;
   end;
   for Ch in UserName do
     if not CharInSet(Ch, ['A'..'Z', 'a'..'z', '0'..'9', '.', '-', '_']) then
     begin
-      CenteredShowMessage('Der Benutzername enthält ungültige Zeichen.');
+      CenteredShowMessage(Tr('server.userCharacters'));
       Exit;
     end;
   for Ch in ComposeFile do
     if Ord(Ch) < 32 then
     begin
-      CenteredShowMessage('Der Compose-Dateipfad enthält ungültige Steuerzeichen.');
+      CenteredShowMessage(Tr('server.composeCharacters'));
       Exit;
     end;
   if ComposeFile[1] <> '/' then
   begin
-    CenteredShowMessage('Bitte den absoluten Pfad zum Compose-Ordner auf dem Server eingeben.');
+    CenteredShowMessage(Tr('server.composeAbsolute'));
     Exit;
   end;
   if (ExternalAuthRadioGroup.ItemIndex = 1) and
      ((KeyFile = '') or not FileExists(KeyFile)) then
   begin
-    CenteredShowMessage('Bitte eine vorhandene SSH-Key-Datei angeben.');
+    CenteredShowMessage(Tr('server.keyFileRequired'));
     Exit;
   end;
   SettingsPath := IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName;
@@ -2586,7 +2615,7 @@ begin
          ((ExternalAuthRadioGroup.ItemIndex = 1) and
           (ExternalKeyPassphraseEdit.Text <> ReadServerSecret(SettingsPath, 'Passphrase'))) then
       begin
-        CenteredShowMessage('Bitte die aktuellen Zugangsdaten vor dem automatischen Test speichern.');
+        CenteredShowMessage(Tr('server.saveCredentialsFirst'));
         Exit;
       end;
       Ini := TAppSettingsIni.Create(SettingsPath);
@@ -2601,7 +2630,7 @@ begin
            ((ExternalAuthRadioGroup.ItemIndex = 1) and
             (KeyFile <> Trim(Ini.ReadString('Paperless Extern', 'SSH-Key-Datei', '')))) then
         begin
-          CenteredShowMessage('Bitte die aktuellen Serverdaten vor dem automatischen Test speichern.');
+          CenteredShowMessage(Tr('server.saveDataFirst'));
           Exit;
         end;
       finally
@@ -2610,7 +2639,7 @@ begin
     except
       on E: Exception do
       begin
-        CenteredShowMessage('Die gespeicherten Serverdaten konnten nicht geprüft werden: ' + E.Message);
+        CenteredShowMessage(TrFmt('server.dataCheckFailed', [E.Message]));
         Exit;
       end;
     end;
@@ -2620,12 +2649,12 @@ begin
   // Den Serverpfad als wörtliches POSIX-Shellargument quotieren.
   RemotePath := #39 + StringReplace(ComposeFile, #39, #39 + '"' + #39 + '"' + #39,
     [rfReplaceAll]) + #39;
-  RemoteCommand := 'echo "SSH: verbunden"; ' +
-    'if docker compose version >/dev/null 2>&1; then echo "Docker Compose: verfügbar"; ' +
-    'else echo "Docker Compose: nicht verfügbar oder keine Berechtigung"; fi; ' +
+  RemoteCommand := 'echo "' + RemoteEchoText('server.test.sshConnected') + '"; ' +
+    'if docker compose version >/dev/null 2>&1; then echo "' + RemoteEchoText('server.test.dockerAvailable') + '"; ' +
+    'else echo "' + RemoteEchoText('server.test.dockerUnavailable') + '"; fi; ' +
     'if [ -f ' + RemotePath + ' ] && [ -r ' + RemotePath + ' ]; then ' +
-    'echo "Compose-Datei: vorhanden und lesbar"; else ' +
-    'echo "Compose-Datei: fehlt oder ist nicht lesbar"; fi';
+    'echo "' + RemoteEchoText('server.test.composeReadable') + '"; else ' +
+    'echo "' + RemoteEchoText('server.test.composeUnreadable') + '"; fi';
   if UseSavedSshCredentialCB.Checked then
     ArgumentList := PowerShellQuote('-o') + ', ' + PowerShellQuote('StrictHostKeyChecking=yes')
   else
@@ -2663,20 +2692,20 @@ begin
         Lines.Add('$env:SSH_ASKPASS = ' + PowerShellQuote(Application.ExeName));
         Lines.Add('$env:SSH_ASKPASS_REQUIRE = ''force''');
         Lines.Add('$env:DISPLAY = ''paperless:0''');
-        Lines.Add('Write-Host ''Automatisch nur bei bereits bestätigtem Server-Schlüssel. Bei unbekanntem Schlüssel zuerst ohne gespeicherte Zugangsdaten testen.''');
+        Lines.Add('Write-Host ' + ConsoleText('server.test.knownKeyOnly'));
       end;
       Lines.Add('$testResult = ''failure''');
       Lines.Add('try {');
-      Lines.Add('  Write-Host ''Den Server-Fingerabdruck vor der Bestätigung unabhängig vergleichen.''');
+      Lines.Add('  Write-Host ' + ConsoleText('server.test.compareFingerprint'));
       Lines.Add('  $sshExe = Get-Command ssh.exe -ErrorAction Stop');
       Lines.Add('  & $sshExe.Source @sshArgs');
       Lines.Add('  if ($LASTEXITCODE -eq 0) { $testResult = ''success'' }');
-      Lines.Add('  else { Write-Host (''SSH-Test fehlgeschlagen. Exitcode: '' + $LASTEXITCODE) }');
-      Lines.Add('} catch { Write-Host (''SSH-Test konnte nicht gestartet werden: '' + $_.Exception.Message) }');
+      Lines.Add('  else { Write-Host (' + ConsoleText('server.test.failed', ' ') + ' + $LASTEXITCODE) }');
+      Lines.Add('} catch { Write-Host (' + ConsoleText('server.test.notStarted', ' ') + ' + $_.Exception.Message) }');
       Lines.Add('finally {');
       Lines.Add('  [System.IO.File]::WriteAllText(' + PowerShellQuote(ResultPath) + ', $testResult)');
       Lines.Add('  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue');
-      Lines.Add('  Read-Host ''Zum Schließen Eingabetaste drücken'' | Out-Null');
+      Lines.Add('  Read-Host ' + ConsoleText('server.test.pressEnter') + ' | Out-Null');
       Lines.Add('}');
       Lines.SaveToFile(ScriptPath, TEncoding.UTF8);
     finally
@@ -2692,12 +2721,12 @@ begin
     FExternalTestResultPath := ResultPath;
     FExternalTestStarted := GetTickCount;
     FExternalTestInvalidated := False;
-    ExternalConnectionStatusLbl.Caption := 'Verbindung wird getestet ...';
+    ExternalConnectionStatusLbl.Caption := Tr('connection.testing');
     TestExternalConnectionBtn.Enabled := False;
     Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '"';
     LaunchResult := ShellExecute(Handle, 'open', 'powershell.exe', PChar(Params), nil, SW_SHOWNORMAL);
     if NativeInt(LaunchResult) <= 32 then
-      raise Exception.Create('Das Fenster für den SSH-Test konnte nicht gestartet werden.');
+      raise Exception.Create(Tr('server.testWindowFailed'));
     FExternalTestTimer.Enabled := True;
   except
     on E: Exception do
@@ -2705,8 +2734,8 @@ begin
       if FileExists(ScriptPath) then DeleteFile(ScriptPath);
       FExternalTestResultPath := '';
       TestExternalConnectionBtn.Enabled := True;
-      ExternalConnectionStatusLbl.Caption := 'Verbindung fehlgeschlagen';
-      CenteredShowMessage('Der Verbindungstest konnte nicht vorbereitet werden: ' + E.Message);
+      ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
+      CenteredShowMessage(TrFmt('server.testPrepareFailed', [E.Message]));
     end;
   end;
 end;
@@ -2722,7 +2751,7 @@ begin
   if not TryStrToInt(Trim(ExternalWebPortEdit.Text), WebPort) or
      (WebPort < 1) or (WebPort > 65535) then
   begin
-    CenteredShowMessage('Bitte einen Paperless-Webport zwischen 1 und 65535 eingeben.');
+    CenteredShowMessage(Tr('server.webPortInvalid'));
     Exit;
   end;
   ExternalConnectionSettingsChanged(Sender);
@@ -2760,7 +2789,7 @@ begin
   except
     on E: Exception do
     begin
-      CenteredShowMessage('Serverdaten konnten nicht vollständig gespeichert werden. Einzelne Angaben können bereits gespeichert sein. ' + E.Message);
+      CenteredShowMessage(TrFmt('server.saveIncomplete', [E.Message]));
       Exit;
     end;
   end;
@@ -2827,13 +2856,7 @@ begin
   // Only Yes authorizes the server operation; No and Cancel leave the dialog without starting it.
   // Nur Ja bestätigt den Servervorgang; Nein und Abbrechen schließen den Dialog ohne Start.
   if CenteredMessageDlg(
-    'Wenn Sie auf Ja klicken, prüft das Programm zuerst den freien Speicherplatz auf dem entfernten Server. ' +
-    'Anschließend legt es den Backupordner unter folgendem Pfad an:' + sLineBreak + sLineBreak +
-    BackupFolder + sLineBreak + sLineBreak +
-    'Der verfügbare Speicherplatz wird Ihnen angezeigt. Stellen Sie sicher, dass auf dem Server genügend Platz ' +
-    'für Ihre Backups vorhanden ist.' + sLineBreak + sLineBreak +
-    'Wenn das Root-Dateisystem (/) voll läuft, kann der Server beim nächsten Neustart möglicherweise nicht mehr starten.' + sLineBreak + sLineBreak +
-    'Backupordner jetzt anlegen?',
+    TrFmt('server.createFolderConfirm', [BackupFolder]),
     mtWarning, [mbYes, mbNo, mbCancel], 0) = mrYes then
     BeginServerBackupCheck(BackupFolder);
 end;
@@ -2859,7 +2882,7 @@ begin
   end;
   if (Host = '') or (UserName <> 'root') then
   begin
-    CenteredShowMessage('Bitte zuerst die Serverdaten mit dem SSH-Benutzer root speichern.');
+    CenteredShowMessage(Tr('server.rootRequired'));
     Exit;
   end;
 
@@ -2874,10 +2897,7 @@ procedure TMainformFrm.ConfirmServerInstallation(const Host: string);
 begin
   if not ExternalInstallationSelected or ScriptBusy or FServerBackupCheckActive or
      ApplicationClosing then Exit;
-  if CenteredMessageDlg('Paperless auf ' + Host + ' unter ' + ServerInstallFolder + ' installieren?' +
-    sLineBreak + sLineBreak +
-    'Das Programm aktualisiert die Debian-Pakete und richtet Docker, Paperless und die ' +
-    'beschreibbare Samba-Gastfreigabe paperless-consume ein.',
+  if CenteredMessageDlg(TrFmt('server.installConfirm', [Host, ServerInstallFolder]),
     mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
   TabControl1.TabIndex := 0;
   TabControl1Change(TabControl1);
@@ -2894,7 +2914,7 @@ begin
   if ScriptBusy or FServerBackupCheckActive or ApplicationClosing then Exit;
   if FStartupCheckHandle <> 0 then
   begin
-    CenteredShowMessage('Die Serververbindung und das Compose-Projekt werden noch geprüft.');
+    CenteredShowMessage(Tr('server.checkRunning'));
     Exit;
   end;
   FServerBackupCheckActive := True;
@@ -2909,23 +2929,23 @@ begin
     begin
       case Action of
         sbaInstallPaperless:
-          FServerBackupStatusText := 'SSH-Verbindung für die Paperless-Installation wird aufgebaut ...';
+          FServerBackupStatusText := Tr('status.server.connectInstall');
         sbaUpdateVersions:
-          FServerBackupStatusText := 'SSH-Verbindung für das Server-Update wird aufgebaut ...';
+          FServerBackupStatusText := Tr('status.server.connectUpdate');
         sbaStartBackup:
-          FServerBackupStatusText := 'Server-Backup wird vorbereitet. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.prepareBackup');
         sbaDownloadBackup:
-          FServerBackupStatusText := 'Backup-Download wird vorbereitet. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.prepareDownload');
         sbaUploadBackup:
-          FServerBackupStatusText := 'Speicherplatz auf dem Server wird geprüft. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.checkSpace');
         sbaListBackups, sbaListRestoreBackups:
-          FServerBackupStatusText := 'Gespeicherter Backupordner wird geprüft. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.checkFolder');
         sbaStartRestore:
-          FServerBackupStatusText := 'Server-Wiederherstellung wird vorbereitet. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.prepareRestore');
         sbaWatchRestore:
-          FServerBackupStatusText := 'Status der Server-Wiederherstellung wird abgefragt. Bitte warten ...';
+          FServerBackupStatusText := Tr('status.server.restoreQuery');
       else
-        FServerBackupStatusText := 'Backupstatus wird abgefragt. Bitte warten ...';
+        FServerBackupStatusText := Tr('status.server.queryBackup');
       end;
       PrepareScriptProgress(FServerBackupStatusText);
     end
@@ -2939,7 +2959,7 @@ begin
       InstallationModeRadioGroup.Enabled := False;
       // Keep the check visible on the settings tab.
       // Die laufende Prüfung auf dem Einstellungstab anzeigen.
-      StatusBar1.SimpleText := 'Bitte warten. Speicherplatzgrößen werden geprüft.';
+      StatusBar1.SimpleText := Tr('status.server.checkSizes');
       StatusBar1.SimplePanel := True;
     end;
     if FServerBackupCheckTimer = nil then
@@ -2949,8 +2969,8 @@ begin
       FServerBackupCheckTimer.Interval := 250;
       FServerBackupCheckTimer.OnTimer := ServerBackupCheckTimerTick;
     end;
-    StartServerBackup(FServerBackupCheckHandle, FServerBackupCheckResultPath, BackupFolder, Action,
-      LocalDownloadFolder, VersionTags);
+    StartServerBackup(FServerBackupCheckHandle, FServerBackupCheckResultPath, FServerBackupLogPath, BackupFolder,
+      Action, LocalDownloadFolder, VersionTags);
     // Enable cancellation once the listing or transfer process has started.
     // Abbrechen erst nach dem Start des Such- oder Übertragungsprozesses aktivieren.
     CancelServerTransferBtn.Enabled := Action in ServerTransferActions;
@@ -2958,29 +2978,29 @@ begin
   except
     on E: Exception do
       try
-        ErrorCaption := 'Server-Backup: Prüfung fehlgeschlagen';
+        ErrorCaption := Tr('server.backup.checkFailed');
         if Action in [sbaListRestoreBackups, sbaStartRestore, sbaWatchRestore] then
-          ErrorCaption := 'Server-Wiederherstellung: Prüfung fehlgeschlagen';
+          ErrorCaption := Tr('server.restore.checkFailed');
         if Action = sbaUpdateVersions then
         begin
-          ErrorCaption := 'Server-Update konnte nicht gestartet werden';
+          ErrorCaption := Tr('server.update.startFailed');
           FinishScriptProgress(ErrorCaption, False);
         end
         else if Action = sbaInstallPaperless then
         begin
-          ErrorCaption := 'Paperless-Installation konnte nicht gestartet werden';
+          ErrorCaption := Tr('server.install.startFailed');
           FinishScriptProgress(ErrorCaption, False);
         end
         else if Action = sbaDownloadBackup then
-          FinishScriptProgress('Backup-Download konnte nicht gestartet werden.', False)
+          FinishScriptProgress(Tr('server.download.startFailed'), False)
         else if Action = sbaUploadBackup then
-          FinishScriptProgress('Backup konnte nicht zum Server gesendet werden.', False)
+          FinishScriptProgress(Tr('server.upload.startFailed'), False)
         else if Action in [sbaListBackups, sbaListRestoreBackups] then
-          FinishScriptProgress('Server-Backups konnten nicht geprüft werden.', False)
+          FinishScriptProgress(Tr('server.list.startFailed'), False)
         else if Action in [sbaStartRestore, sbaWatchRestore] then
-          FinishScriptProgress('Server-Wiederherstellung konnte nicht gestartet oder abgefragt werden.', False)
+          FinishScriptProgress(Tr('server.restore.startFailed'), False)
         else if FServerBackupProgressActive then
-          FinishScriptProgress('Server-Backup konnte nicht gestartet oder abgefragt werden.', False);
+          FinishScriptProgress(Tr('server.backup.startFailed'), False);
         CenteredMessageBox(E.Message, ErrorCaption, MB_OK or MB_ICONWARNING);
       finally
         EndServerBackupCheck;
@@ -3094,8 +3114,7 @@ begin
           SaveVersionsForMode(True);
         except
           on E: Exception do
-            MessageText := MessageText + sLineBreak + sLineBreak +
-              'Das Server-Update war erfolgreich. Die Versionen konnten lokal nicht gespeichert werden: ' + E.Message;
+            MessageText := MessageText + sLineBreak + sLineBreak + TrFmt('server.update.versionsNotSaved', [E.Message]);
         end;
       if FServerBackupAction = sbaInstallPaperless then
       begin
@@ -3120,15 +3139,18 @@ begin
             ExternalComposeProjectEdit.Text := ComposeProjectName;
             ExternalWebPortEdit.Text := IntToStr(ServerInstallWebPort);
           except
-            MessageText := MessageText + sLineBreak + sLineBreak +
-              'Die Serverdaten konnten lokal nicht aktualisiert werden. Bitte den Compose-Ordner ' +
-              ServerInstallFolder + ', das Compose-Projekt ' + ComposeProjectName +
-              ' und den Paperless-Webport ' + IntToStr(ServerInstallWebPort) + ' speichern.';
+            MessageText := MessageText + sLineBreak + sLineBreak + TrFmt('server.install.dataNotSaved',
+              [ServerInstallFolder, ComposeProjectName, IntToStr(ServerInstallWebPort)]);
           end;
         end
-        else if not Caption.StartsWith('Paperless') then
-          Caption := 'Paperless-Installation fehlgeschlagen';
+        else if not OperationCancelled then
+          Caption := Tr('server.install.failed');
       end;
+      // Server containers started by an older program version still report in German.
+      // Von einer älteren Programmversion gestartete Servercontainer melden sich noch auf Deutsch.
+      Caption := TranslateScriptText(Caption);
+      MessageText := TranslateScriptText(MessageText);
+      TranslateScriptLogFile(FServerBackupLogPath);
       SelectableBackups := (FServerBackupAction in [sbaListBackups, sbaListRestoreBackups]) and OperationSucceeded and
         (Length(AvailableBackupFolders) > 0);
       if FServerBackupProgressActive then
@@ -3142,31 +3164,30 @@ begin
     except
       on E: Exception do
       begin
-        Caption := 'Server-Backup: Prüfung fehlgeschlagen';
+        Caption := Tr('server.backup.checkFailed');
         if FServerBackupAction in [sbaListRestoreBackups, sbaStartRestore, sbaWatchRestore] then
-          Caption := 'Server-Wiederherstellung: Prüfung fehlgeschlagen';
+          Caption := Tr('server.restore.checkFailed');
         if FServerBackupAction = sbaUpdateVersions then
         begin
-          Caption := 'Server-Update: Ergebnis nicht verfügbar';
+          Caption := Tr('server.update.noResult');
           FinishScriptProgress(Caption, False);
         end
         else if FServerBackupAction = sbaInstallPaperless then
         begin
-          Caption := 'Paperless-Installation: Ergebnis nicht verfügbar';
+          Caption := Tr('server.install.noResult');
           FinishScriptProgress(Caption, False);
         end
         else if FServerBackupAction = sbaDownloadBackup then
-          FinishScriptProgress('Backup-Download: Ergebnis nicht verfügbar.', False)
+          FinishScriptProgress(Tr('server.download.noResult'), False)
         else if FServerBackupAction = sbaUploadBackup then
-          FinishScriptProgress('Backup-Upload: Ergebnis nicht verfügbar.', False)
+          FinishScriptProgress(Tr('server.upload.noResult'), False)
         else if FServerBackupAction in [sbaListBackups, sbaListRestoreBackups] then
-          FinishScriptProgress('Server-Backups: Prüfergebnis nicht verfügbar.', False)
+          FinishScriptProgress(Tr('server.list.noResult'), False)
         else if FServerBackupAction in [sbaStartRestore, sbaWatchRestore] then
-          FinishScriptProgress('Server-Wiederherstellung: Ergebnis nicht verfügbar.', False)
+          FinishScriptProgress(Tr('server.restore.noResult'), False)
         else if FServerBackupProgressActive then
-          FinishScriptProgress('Server-Backup: Ergebnis nicht verfügbar.', False);
-        CenteredMessageBox('Der Servervorgang konnte nicht ausgewertet werden.' +
-          sLineBreak + E.Message, Caption, MB_OK or MB_ICONWARNING);
+          FinishScriptProgress(Tr('server.backup.noResult'), False);
+        CenteredMessageBox(TrFmt('server.resultUnreadable', [E.Message]), Caption, MB_OK or MB_ICONWARNING);
         Exit;
       end;
     end;
@@ -3178,14 +3199,14 @@ begin
           // Display backup names and keep the canonical paths for the selected server operation.
           // Backupnamen anzeigen und die kanonischen Pfade für die gewählte Serveraktion behalten.
           if FServerBackupAction = sbaListRestoreBackups then
-            SelectionCaption := 'Backup auf dem Server wiederherstellen'
+            SelectionCaption := Tr('server.restore.title')
           else
-            SelectionCaption := 'Backup vom Server laden';
+            SelectionCaption := Tr('main.downloadBackup');
           SetLength(BackupNames, Length(AvailableBackupFolders));
           for I := 0 to High(AvailableBackupFolders) do
             BackupNames[I] := Copy(AvailableBackupFolders[I],
               LastDelimiter('/', AvailableBackupFolders[I]) + 1, MaxInt);
-          if CenteredSelectListItem(SelectionCaption, 'Backup auswählen:', BackupNames, SelectedIndex) then
+          if CenteredSelectListItem(SelectionCaption, Tr('server.selectBackup'), BackupNames, SelectedIndex) then
           begin
             if FServerBackupAction = sbaListRestoreBackups then
             begin
@@ -3199,23 +3220,22 @@ begin
         else if (FServerBackupAction in [sbaStartBackup, sbaWatchBackup]) and OperationSucceeded and
           (CompletedBackupFolder <> '') then
         begin
-          if CenteredMessageBox('Wollen Sie das Backup auf diesen Windows-Computer herunterladen?',
-            'Backup herunterladen', MB_YESNO or MB_ICONQUESTION or MB_DEFBUTTON2) = IDYES then
+          if CenteredMessageBox(Tr('server.download.confirm'),
+            Tr('server.download.title'), MB_YESNO or MB_ICONQUESTION or MB_DEFBUTTON2) = IDYES then
             DownloadSourceFolder := CompletedBackupFolder;
         end;
 
         if (DownloadSourceFolder <> '') and not ApplicationClosing then
-          CenteredSelectDirectory('Zielordner für den Backup-Download auswählen', DownloadTargetFolder);
+          CenteredSelectDirectory(Tr('server.download.selectFolder'), DownloadTargetFolder);
       except
         on E: Exception do
         begin
           DownloadTargetFolder := '';
           if FServerBackupAction = sbaListRestoreBackups then
-            CenteredMessageBox('Das Backup für die Wiederherstellung konnte nicht ausgewählt werden.' +
-              sLineBreak + E.Message, 'Server-Wiederherstellung', MB_OK or MB_ICONWARNING)
+            CenteredMessageBox(TrFmt('server.restore.selectFailed', [E.Message]), Tr('server.restore.shortTitle'), MB_OK or MB_ICONWARNING)
           else
-            CenteredMessageBox('Backup oder Zielordner konnte nicht ausgewählt werden.' + sLineBreak + E.Message,
-              'Backup herunterladen', MB_OK or MB_ICONWARNING);
+            CenteredMessageBox(TrFmt('server.download.selectFailed', [E.Message]),
+              Tr('server.download.title'), MB_OK or MB_ICONWARNING);
         end;
       end;
   finally
@@ -3244,15 +3264,8 @@ begin
     Ini.Free;
   end;
   Result := CenteredMessageBox(
-    'Wollen Sie dieses Backup auf dem Server wiederherstellen?' + sLineBreak + sLineBreak +
-    'Server: ' + Host + sLineBreak +
-    'Backup: ' + BackupFolder + sLineBreak + sLineBreak +
-    'Die aktuelle Paperless-Datenbank und die Ordner data, media und export werden überschrieben. ' +
-    'Paperless übernimmt den Schlüssel aus dem Backup. Fehlt er, wird der Legacy-Schlüssel des Programms verwendet. ' +
-    'Paperless ist während der Wiederherstellung vorübergehend nicht erreichbar.' + sLineBreak + sLineBreak +
-    'Bestätigen Sie nur, wenn das Backup aus einer vertrauenswürdigen Quelle stammt. ' +
-    'Der SQL-Dump wird mit den Rechten des Datenbankbenutzers ausgeführt.',
-    'Server-Wiederherstellung starten?', MB_YESNO or MB_ICONWARNING or MB_DEFBUTTON2) = IDYES;
+    TrFmt('server.restore.confirm', [Host, BackupFolder]),
+    Tr('server.restore.confirmTitle'), MB_YESNO or MB_ICONWARNING or MB_DEFBUTTON2) = IDYES;
 end;
 
 // Release the process and the temporary result before accepting another check.
@@ -3310,8 +3323,7 @@ begin
     ErrorCode := GetLastError;
     if ErrorCode <> ERROR_FILE_NOT_FOUND then
     begin
-      CenteredShowMessage('Der Abbruch konnte nicht angefordert werden. Bitte erneut versuchen.' +
-        sLineBreak + SysErrorMessage(ErrorCode));
+      CenteredShowMessage(TrFmt('server.cancelFailed', [SysErrorMessage(ErrorCode)]));
       Exit;
     end;
   end;
@@ -3320,7 +3332,7 @@ begin
   // Den Vorgang bis zur Rückmeldung über die Bereinigung aktiv halten.
   FServerTransferCancelRequested := True;
   CancelServerTransferBtn.Enabled := False;
-  FServerBackupStatusText := 'Übertragung wird abgebrochen. Bitte auf die Bereinigung warten ...';
+  FServerBackupStatusText := Tr('status.server.cancelling');
   UpdateScriptProgress(FServerBackupStatusText);
 end;
 
@@ -3345,7 +3357,7 @@ begin
      FServerBackupCheckActive or ApplicationClosing then Exit;
 
   LocalBackupFolder := '';
-  if not CenteredSelectDirectory('Lokalen Backupordner zum Senden auswählen', LocalBackupFolder) then Exit;
+  if not CenteredSelectDirectory(Tr('server.upload.selectFolder'), LocalBackupFolder) then Exit;
   BackupName := ExtractFileName(ExcludeTrailingPathDelimiter(LocalBackupFolder));
   if BackupName = '' then BackupName := LocalBackupFolder;
 
@@ -3360,15 +3372,12 @@ begin
   except
     on E: Exception do
     begin
-      CenteredMessageDlg('Der gespeicherte Server-Backupordner konnte nicht gelesen werden.' +
-        sLineBreak + E.Message, mtWarning, [mbOK], 0);
+      CenteredMessageDlg(TrFmt('server.folderReadFailed', [E.Message]), mtWarning, [mbOK], 0);
       Exit;
     end;
   end;
 
-  if CenteredMessageDlg('Wollen Sie das Backup „' + BackupName +
-    '“ auf den Server in den gespeicherten Ordner „' + ServerBackupFolder + '“ kopieren?' +
-    sLineBreak + 'Falls der Zielordner fehlt, legt das Programm ihn an.',
+  if CenteredMessageDlg(TrFmt('server.upload.confirm', [BackupName, ServerBackupFolder]),
     mtConfirmation, [mbYes, mbNo, mbCancel], 0) = mrYes then
     BeginServerBackupCheck('', sbaUploadBackup, LocalBackupFolder);
 end;
@@ -3376,6 +3385,7 @@ end;
 // Den Backup-Zielordner auswählen, speichern und die Backup-Skripte erstellen.
 procedure TMainformFrm.StartPaperlessBackupBtnClick(Sender: TObject);
 var
+  LocationNote: string;
   FolderDialog: TFileOpenDialog;
   Ini:TAppSettingsIni;
   StoredPath: string;
@@ -3386,12 +3396,12 @@ begin
   if ScriptBusy or FServerBackupCheckActive or ApplicationClosing then Exit;
   if LocalInstallationSelected = ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Die Betriebsart ist nicht eindeutig. Bitte die Einstellungen prüfen.');
+    CenteredShowMessage(Tr('common.modeAmbiguous'));
     Exit;
   end;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
@@ -3399,10 +3409,7 @@ begin
     // Allow reconnection to the server job without authorizing a second run.
     // Einen laufenden Serverjob erneut beobachten, ohne einen zweiten Lauf zu bestätigen.
     PathChoice := CenteredMessageDlg(
-      'Ja: Server-Backup mit den gespeicherten Einstellungen starten. Paperless ist während der Sicherung vorübergehend nicht erreichbar.' +
-      sLineBreak + sLineBreak +
-      'Nein: Status des letzten oder laufenden Backups auf dem Server anzeigen.' + sLineBreak +
-      'Abbrechen: Dialog schließen.',
+      Tr('server.backup.choice'),
       mtConfirmation, [mbYes, mbNo, mbCancel], 0);
     case PathChoice of
       mrYes: BeginServerBackupCheck('', sbaStartBackup);
@@ -3414,7 +3421,7 @@ begin
     ComposePath := TPath.Combine(ComposePath, DockerComposeFileName);
   if not FileExists(ComposePath) then
   begin
-    CenteredShowMessage('Bitte zuerst den Paperless-Ordner auswählen.');
+    CenteredShowMessage(Tr('backup.selectPaperlessFolder'));
     Exit;
   end;
   StartPaperlessBackupBtn.Enabled := False;
@@ -3474,8 +3481,7 @@ begin
       begin
         PathChoice := mrYes;
         if not IsAutostart then
-          PathChoice := CenteredMessageDlg('Es wurde folgender voreingestellter Pfad gefunden:' + sLineBreak + LastBackupFolder + sLineBreak + sLineBreak +
-                       'Soll das Backup hier gespeichert werden?', mtConfirmation, [mbYes, mbNo], 0);
+          PathChoice := CenteredMessageDlg(TrFmt('backup.useLastFolder', [LastBackupFolder]), mtConfirmation, [mbYes, mbNo], 0);
         if (PathChoice <> mrYes) and (PathChoice <> mrNo) then
         begin
           StartPaperlessBackupBtn.Enabled := True;
@@ -3491,7 +3497,7 @@ begin
           FolderDialog := TFileOpenDialog.Create(nil);
           try
             FolderDialog.Options := [fdoPickFolders];
-            FolderDialog.Title := 'Wählen Sie einen Backup-Ziel-Ordner aus.';
+            FolderDialog.Title := Tr('backup.selectTarget');
             FolderDialog.DefaultFolder := DefaultFolder;
             if CenteredFolderDialogExecute(FolderDialog) then
             begin
@@ -3502,7 +3508,7 @@ begin
             end
             else
             begin
-              CenteredShowMessage('Es wurde kein Ordner gewählt. Backupvorgang abgebrochen.');
+              CenteredShowMessage(Tr('backup.noFolder'));
               StartPaperlessBackupBtn.Enabled := True;
               RestorePaperlessBackupBtn.Enabled := True;
               Exit;
@@ -3517,7 +3523,7 @@ begin
         FolderDialog := TFileOpenDialog.Create(nil);
         try
           FolderDialog.Options := [fdoPickFolders];
-          FolderDialog.Title := 'Wählen Sie einen Backup-Ziel-Ordner aus.';
+          FolderDialog.Title := Tr('backup.selectTarget');
           FolderDialog.DefaultFolder := DefaultFolder;
           if CenteredFolderDialogExecute(FolderDialog) then
           begin
@@ -3525,7 +3531,7 @@ begin
           end
           else
           begin
-            CenteredShowMessage('Es wurde kein Ordner gewählt. Backupvorgang abgebrochen.');
+            CenteredShowMessage(Tr('backup.noFolder'));
             StartPaperlessBackupBtn.Enabled := True;
             RestorePaperlessBackupBtn.Enabled := True;
             Exit;
@@ -3551,8 +3557,11 @@ begin
           ExcludeTrailingPathDelimiter(DefaultFolder)) then
         begin
           try
-            TFile.AppendAllText(IncludeTrailingPathDelimiter(DefaultFolder) + 'Wo ist mein Paperless Backup.txt',
-              'Backup gespeichert in: ' + BackupPath + sLineBreak);
+            // Earlier entries may still be German.
+            // Frühere Einträge können noch deutsch sein.
+            LocationNote := IncludeTrailingPathDelimiter(DefaultFolder) + 'Wo ist mein Paperless Backup.txt';
+            TranslateScriptLogFile(LocationNote);
+            TFile.AppendAllText(LocationNote, TrFmt('script.msg.savedIn', [BackupPath]) + sLineBreak, TEncoding.UTF8);
           except
             on E: Exception do LogWarning('Backup location note could not be written: ' + E.Message);
           end;
@@ -3567,7 +3576,7 @@ begin
       on E: Exception do
       begin
         LogWarning('Backup could not be prepared: ' + E.Message);
-        CenteredShowMessage('Das Backup konnte nicht vorbereitet werden: ' + E.Message);
+        CenteredShowMessage(TrFmt('backup.prepareFailed', [E.Message]));
       end;
     end;
   finally
@@ -3585,7 +3594,7 @@ begin
   FManualBackupSucceeded := False;
   if not FileExists(ComposePath) then
   begin
-    CenteredShowMessage('Fehler: Die gespeicherte Compose-Datei wurde nicht gefunden.');
+    CenteredShowMessage(Tr('backup.composeMissing'));
     Exit;
   end;
   if not EncryptEmailEnvForBackup(EncryptedMailPath) then Exit;
@@ -3608,13 +3617,13 @@ begin
   if ScriptBusy and IsBackup then
   begin
     Action := caNone;
-    CenteredShowMessage('Das Backup läuft noch. Bitte warten Sie auf das Ergebnis.');
+    CenteredShowMessage(Tr('close.backupRunning'));
     Exit;
   end;
   if FLocalRestoreActive then
   begin
     Action := caNone;
-    CenteredShowMessage('Die lokale Wiederherstellung läuft noch. Bitte warten Sie auf das Ergebnis.');
+    CenteredShowMessage(Tr('close.restoreRunning'));
     Exit;
   end;
   if FServerBackupCheckActive and (FServerBackupAction in ServerTransferActions) and
@@ -3622,7 +3631,7 @@ begin
      (WaitForSingleObject(FServerBackupCheckHandle, 0) = WAIT_TIMEOUT) then
   begin
     Action := caNone;
-    CenteredShowMessage('Der Servervorgang läuft noch. Mit Abbrechen können Sie die Übertragung beenden.');
+    CenteredShowMessage(Tr('close.serverCancellable'));
     Exit;
   end;
   // Keep the installer connected until the server reports its final status.
@@ -3632,7 +3641,7 @@ begin
      (WaitForSingleObject(FServerBackupCheckHandle, 0) = WAIT_TIMEOUT) then
   begin
     Action := caNone;
-    CenteredShowMessage('Der Servervorgang läuft noch. Bitte warten Sie auf das Ergebnis.');
+    CenteredShowMessage(Tr('close.serverRunning'));
     Exit;
   end;
   ApplicationClosing := True;
@@ -3668,23 +3677,19 @@ begin
   if InstallationPathReady then Exit(True);
   Folder := DefaultInstallationFolder;
   PathChoice := CenteredMessageDlg(
-    'Das Paperless Backup Programm wird standardmäßig in Ihrem Benutzerverzeichnis installiert.' + #13#10 +
-    'Dadurch sind die Programmdateien normalerweise vor dem Zugriff anderer Benutzer geschützt.' + #13#10 +
-    'Administratoren können weiterhin darauf zugreifen.' + #13#10 + #13#10 +
-    'Sie können auch einen anderen Installationspfad wählen.' + #13#10 + #13#10 +
-    'Möchten Sie den Installationspfad ändern?', mtConfirmation, [mbYes, mbNo], 0, True);
+    Tr('setup.path.confirm'), mtConfirmation, [mbYes, mbNo], 0, True);
   if (PathChoice <> mrYes) and (PathChoice <> mrNo) then Exit;
   if PathChoice = mrYes then
   begin
     Folder := ExtractFileDir(AppDataFolder);
-    if not CenteredSelectDirectory('Übergeordneten Installationsordner auswählen', Folder) then Exit;
+    if not CenteredSelectDirectory(Tr('setup.path.select'), Folder) then Exit;
     Folder := InstallationFolderUnderParent(Folder);
   end;
   if ApplicationClosing or Application.Terminated then Exit;
   Folder := ExcludeTrailingPathDelimiter(ExpandFileName(Folder));
   try
     if not System.SysUtils.DirectoryExists(Folder) and not System.SysUtils.ForceDirectories(Folder) then
-      raise Exception.Create('Der Installationsordner kann nicht erstellt werden.');
+      raise Exception.Create(Tr('setup.path.createFailed'));
     ProbePath := IncludeTrailingPathDelimiter(Folder) + TGUID.NewGuid.ToString + '.tmp';
     TFile.WriteAllText(ProbePath, '', TEncoding.UTF8);
     TFile.Delete(ProbePath);
@@ -3736,15 +3741,212 @@ begin
     Result := True;
   except
     on E: Exception do
-      CenteredShowMessage('Installationspfad konnte nicht übernommen werden: ' + E.Message);
+      CenteredShowMessage(TrFmt('setup.path.applyFailed', [E.Message]));
   end;
 end;
+// Set all fixed form texts in the current language. Changing status texts are set where they occur.
+// Alle festen Formulartexte in der aktuellen Sprache setzen. Wechselnde Statustexte werden an ihrer Stelle gesetzt.
+procedure TMainformFrm.ApplyLanguage;
+begin
+  // Tab captions are matched by index only, so translating them is safe.
+  // Registerbeschriftungen werden nur über den Index ausgewertet; Übersetzen ist daher sicher.
+  TabControl1.Tabs[0] := Tr('tab.backupRestore');
+  TabControl1.Tabs[1] := Tr('tab.schedule');
+  TabControl1.Tabs[2] := Tr('tab.retention');
+  TabControl1.Tabs[3] := Tr('tab.mailDocument');
+  TabControl1.Tabs[4] := Tr('tab.settings');
+  TabControl1.Tabs[5] := Tr('tab.help');
+  AboutLbl.Caption := Tr('about.menu');
+  // Backup and restore
+  // Backup und Wiederherstellung
+  ChangelogBtn.Caption := Tr('main.openChangelog');
+  BuyMeACoffeBtn.Caption := Tr('main.buyCoffee');
+  StaticText4.Caption := Tr('main.coffeeHint');
+  PaperlessUpdateBtn.Caption := Tr('main.startUpdate');
+  HabeUpdaetGemachtCb.Caption := Tr('main.backupDone');
+  Button1.Caption := Tr('main.openInBrowser');
+  OpenManualBtn.Caption := Tr('main.openManual');
+  RestorePaperlessBackupBtn.Caption := Tr('main.restoreBackup');
+  StartPaperlessBackupBtn.Caption := Tr('main.startBackup');
+  LoadServerBackupHintPan.Hint := Tr('main.serverOnly');
+  SendServerBackupHintPan.Hint := Tr('main.serverOnly');
+  LoadServerBackupBtn.Caption := Tr('main.downloadBackup');
+  CancelServerTransferBtn.Caption := Tr('common.cancel');
+  SendServerBackupBtn.Caption := Tr('main.uploadBackup');
+  // Schedule and retention
+  // Zeitplan und Aufbewahrung
+  Label12.Caption := Tr('schedule.currentSettings');
+  Label11.Caption := Tr('schedule.currentSettings');
+  AutoBackupCB.Caption := Tr('schedule.auto');
+  MondayCB.Caption := Tr('schedule.monday');
+  TuesdayCB.Caption := Tr('schedule.tuesday');
+  WednesdayCB.Caption := Tr('schedule.wednesday');
+  ThursdayCB.Caption := Tr('schedule.thursday');
+  FridayCB.Caption := Tr('schedule.friday');
+  SaturdayCB.Caption := Tr('schedule.saturday');
+  SundayCB.Caption := Tr('schedule.sunday');
+  HourLbl.Caption := Tr('schedule.hour');
+  MinuteLbl.Caption := Tr('schedule.minute');
+  UhrzeitLbl.Caption := Tr('schedule.time');
+  CreateBackupPlanBtn.Caption := Tr('schedule.create');
+  DeleteBackupPlanBtn.Caption := Tr('schedule.delete');
+  SaveRetentionBtn.Caption := Tr('retention.save');
+  Label4.Caption := Tr('retention.keep');
+  Label7.Caption := Tr('retention.info');
+  AllBackupsAreRetainedLbl.Caption := Tr('retention.allKept');
+  RetentionSavedLbl.Caption := Tr('retention.saved');
+  // E-mail
+  // E-Mail
+  EMailHostLbl.Caption := Tr('email.host');
+  EMailPortLbl.Caption := Tr('email.port');
+  EMailHostUserLbl.Caption := Tr('email.user');
+  EMailHostPWLbl.Caption := Tr('email.password');
+  EMailFromLbl.Caption := Tr('email.from');
+  Label17.Caption := Tr('email.intro1');
+  Label15.Caption := Tr('email.intro2');
+  Label16.Caption := Tr('email.intro3');
+  SaveEmailSettingsBtn.Caption := Tr('common.saveSettings');
+  // Settings
+  // Einstellungen
+  LanguageLbl.Caption := Tr('settings.language.label');
+  LanguageHintLbl.Caption := Tr('settings.language.restartHint');
+  InstallationModeRadioGroup.Caption := Tr('settings.installation');
+  InstallationModeRadioGroup.Items[0] := Tr('settings.installation.local');
+  InstallationModeRadioGroup.Items[1] := Tr('settings.installation.external');
+  Label26.Caption := Tr('tab.settings');
+  Label19.Caption := Tr('settings.trashDays');
+  OnlyIntegerAllowedLbl.Caption := Tr('settings.integersOnly');
+  SettingsSavedLbl.Caption := Tr('settings.saved');
+  Label39.Caption := Tr('settings.version.postgres');
+  Label40.Caption := Tr('settings.version.gotenberg');
+  Label41.Caption := Tr('settings.version.tika');
+  Label42.Caption := Tr('settings.version.alpine');
+  Label43.Caption := Tr('settings.version.busybox');
+  Label44.Caption := Tr('settings.version.paperless');
+  SaveSettingsBtn.Caption := Tr('common.saveSettings');
+  Memo1.Text := Tr('settings.versionInfo');
+  ProtectCustomFilesCB.Caption := Tr('settings.protectCompose');
+  OnlyPaperlessVersionCB.Caption := Tr('settings.onlyPaperless');
+  CheckBox1.Caption := Tr('settings.iKnow');
+  ExternalServerTitleLbl.Caption := Tr('settings.server.title');
+  ExternalHostLbl.Caption := Tr('settings.server.host');
+  ExternalPortLbl.Caption := Tr('settings.server.sshPort');
+  ExternalWebPortLbl.Caption := Tr('settings.server.webPort');
+  ExternalUserLbl.Caption := Tr('settings.server.user');
+  ExternalPasswordLbl.Caption := Tr('settings.server.password');
+  ExternalKeyLbl.Caption := Tr('settings.server.keyFile');
+  ExternalKeyPassphraseLbl.Caption := Tr('settings.server.passphrase');
+  ExternalComposePathLbl.Caption := Tr('settings.server.composePath');
+  ExternalComposeProjectLbl.Caption := Tr('settings.server.composeProject');
+  ExternalBackupFolderLbl.Caption := Tr('settings.server.backupFolder');
+  ExternalAuthRadioGroup.Caption := Tr('settings.server.login');
+  ExternalAuthRadioGroup.Items[0] := Tr('settings.server.password');
+  ExternalAuthRadioGroup.Items[1] := Tr('settings.server.sshKey');
+  UseSavedSshCredentialCB.Caption := Tr('settings.server.useSaved');
+  TestExternalConnectionBtn.Caption := Tr('settings.server.test');
+  CreateExternalBackupFolderBtn.Caption := Tr('settings.server.createFolder');
+  SaveExternalServerBtn.Caption := Tr('settings.server.save');
+  InstallServerPaperlessBtn.Caption := Tr('common.installPaperless');
+  Label38.Caption := Tr('settings.version.valkey');
+  // Help
+  // Hilfe
+  Label21.Caption := Tr('tab.help');
+  Label22.Caption := Tr('help.intro');
+  ImpressumLbl.Caption := Tr('help.imprint');
+  PaplerlessPlayListLbl.Caption := Tr('help.playlist');
+  MeinYouTubeKanalLbl.Caption := Tr('help.channel');
+  Label23.Caption := Tr('help.legal');
+  Label24.Caption := Tr('help.paperlessTopics');
+  BackupProgrammAnleitungLbl.Caption := Tr('help.manual');
+  Label30.Caption := Tr('help.computerTopics');
+  Label31.Caption := Tr('help.newsletterHint');
+  NewsletterLbl.Caption := Tr('help.newsletter');
+end;
+
+// List the installed languages by their own names and select the current one.
+// Die vorhandenen Sprachen mit Eigennamen auflisten und die aktuelle auswählen.
+procedure TMainformFrm.FillLanguageList;
+var
+  Info: TLanguageInfo;
+begin
+  FLanguageCodes := nil;
+  LanguageCombo.Items.Clear;
+  for Info in AvailableLanguages do
+  begin
+    FLanguageCodes := FLanguageCodes + [Info.Code];
+    LanguageCombo.Items.Add(Info.Name);
+    if SameText(Info.Code, CurrentLanguageCode) then
+      LanguageCombo.ItemIndex := LanguageCombo.Items.Count - 1;
+  end;
+end;
+
+// Save the selected language and update the visible form texts at once.
+// Die gewählte Sprache speichern und die sichtbaren Formulartexte sofort aktualisieren.
+procedure TMainformFrm.LanguageComboChange(Sender: TObject);
+var
+  Index: Integer;
+begin
+  Index := LanguageCombo.ItemIndex;
+  if (Index < 0) or (Index > High(FLanguageCodes)) or
+     SameText(FLanguageCodes[Index], CurrentLanguageCode) then Exit;
+  if not SetLanguage(FLanguageCodes[Index]) then
+  begin
+    // A missing or invalid file falls back to en-US; show the language really in use.
+    // Bei fehlender oder ungültiger Datei gilt en-US; die tatsächlich aktive Sprache anzeigen.
+    FillLanguageList;
+  end;
+  ApplyLanguage;
+  UpdateInstallationModeHeaders;
+  UpdateScheduleHints;
+  if InstallationPathReady then TranslateBackupLogs;
+  RefreshPlannedBackupScript;
+  LanguageHintLbl.Visible := True;
+end;
+
+// Set all form texts, including start values that later status updates replace.
+// Alle Formulartexte setzen, auch Startwerte, die spätere Statusmeldungen ersetzen.
+procedure TMainformFrm.ApplyStartLanguage;
+begin
+  ApplyLanguage;
+  ExternalConnectionStatusLbl.Caption := Tr('connection.notTested');
+  BackupWiederherProgNeuStartLbl.Caption := Tr('main.restartRequired');
+  BusyWaitLbl.Caption := Tr('main.pleaseWait');
+  FillLanguageList;
+end;
+
+// Ask for the language once before the first installation step. False if the user cancels.
+// Vor dem ersten Einrichtungsschritt einmalig nach der Sprache fragen. False bei Abbruch.
+function TMainformFrm.ChooseFirstLanguage: Boolean;
+var
+  Languages: TArray<TLanguageInfo>;
+  Names: TArray<string>;
+  I, Selected: Integer;
+begin
+  Result := True;
+  Languages := AvailableLanguages;
+  if LanguageChosen or (Length(Languages) < 2) then Exit;
+  // Preselect the Windows display language that is already active.
+  // Die bereits aktive Windows-Anzeigesprache vorwählen.
+  Selected := 0;
+  for I := 0 to High(Languages) do
+  begin
+    Names := Names + [Languages[I].Name];
+    if SameText(Languages[I].Code, CurrentLanguageCode) then Selected := I;
+  end;
+  if not CenteredSelectListItem(Tr('dialog.language.title'), Tr('dialog.language.prompt'), Names, I, Selected) then
+    Exit(False);
+  SetLanguage(Languages[I].Code);
+  ApplyStartLanguage;
+  UpdateScheduleHints;
+end;
+
 // Lädt den gewählten Installationspfad und initialisiert Laufzeitstatus und Fortschrittsanzeige.
 // Logger erst bei bestätigtem, existierendem Ziel initialisieren; vor der Pfadwahl keine Laufzeitdateien anlegen.
 procedure TMainformFrm.FormCreate(Sender: TObject);
 var
   Ini: TAppSettingsIni;
 begin
+  ApplyStartLanguage;
   ApplicationClosing := False;
   FVersionsReady := False;
   InstallationModeRadioGroup.ItemIndex := 0;
@@ -3780,6 +3982,7 @@ begin
     // Repair missing scripts at startup after the installation path is confirmed.
     // Fehlende Skripte beim Start nach bestätigtem Installationspfad ergänzen.
     EnsurePaperlessScripts(AppDataFolder);
+    TranslateBackupLogs;
   end;
   // Initialize runtime state.
   // Den Laufzeitzustand initialisieren.
@@ -3823,13 +4026,12 @@ var
   OpenServerSettings: Boolean;
 begin
   if ApplicationClosing or Application.Terminated then Exit;
-  Label38.Caption := 'Valkey-Version:';
-  Label3.Caption := 'Paperles-ngx v3';
-  Label6.Caption := 'Paperles-ngx v3';
-  Label9.Caption := 'Paperles-ngx v3';
-  Label14.Caption := 'Paperles-ngx v3';
-  Label28.Caption := 'Paperles-ngx v3';
-  Label29.Caption := 'Paperles-ngx v3';
+  Label3.Caption := 'Paperless-ngx v3';
+  Label6.Caption := 'Paperless-ngx v3';
+  Label9.Caption := 'Paperless-ngx v3';
+  Label14.Caption := 'Paperless-ngx v3';
+  Label28.Caption := 'Paperless-ngx v3';
+  Label29.Caption := 'Paperless-ngx v3';
 
   AppDataFolder := LoadInstallationFolder;
 
@@ -3838,6 +4040,11 @@ begin
   OpenServerSettings := False;
   if not InstallationPathReady then
   begin
+    if not ChooseFirstLanguage then
+    begin
+      Application.Terminate;
+      Exit;
+    end;
     FirstModeChoice := RequestInstallationModeDialog;
     if (FirstModeChoice <> mrYes) and (FirstModeChoice <> mrNo) then
     begin
@@ -3945,7 +4152,7 @@ begin
     BeginExternalStartupCheck;
   except
     on E: Exception do
-      CenteredShowMessage('Serverdaten konnten nicht geladen werden. Speichern bleibt gesperrt. ' + E.Message);
+      CenteredShowMessage(TrFmt('settings.server.loadFailed', [E.Message]));
   end;
   if LocalInstallationSelected then
   begin
@@ -4155,14 +4362,8 @@ begin
     if not (ApplicationClosing or Application.Terminated) then
     begin
       CenteredMessageBox(
-        'Bitte beachten: Es wird nun eine neue, für das Programm optimierte docker-compose.yml angelegt.' + #13#10 +
-        'Ein manuelles Wählen der Datei wird dadurch unnötig und vereinfacht die Nutzung des Programmes.' + #13#10 + #13#10 +
-        'Im nächsten Schritt fragt die Software, ob Paperless installiert werden soll.' + #13#10 + #13#10 +
-        'Bestätigen Sie diese Frage mit "Ja".' + #13#10 + #13#10 +
-        'Es werden dann weitere wichtige Einstellungen und Pfade erzeugt, um die neue Version verwendbar zu machen.' + #13#10 + #13#10 +
-        'Bitte machen Sie nach der erfolgten Installation ein neues Backup, mit dem "Paperless Backup Starten"-Button' + #13#10 +
-        'damit das Programm die benötigten Skripte und Einstellungen neu erzeugen und optimieren kann.',
-        'Hinweis',
+        Tr('setup.newCompose'),
+        Tr('common.notice'),
         MB_OK or MB_ICONINFORMATION or MB_TOPMOST
       );
 
@@ -4176,7 +4377,7 @@ begin
       end;
       if not WantsInstall then
       begin
-        CenteredShowMessage('Paperless-Installation wurde abgebrochen. Das Programm wird beendet.');
+        CenteredShowMessage(Tr('setup.cancelledExit'));
         Application.Terminate;
         Exit;
       end;
@@ -4327,12 +4528,12 @@ procedure TMainformFrm.StartPaperlessBackupScriptBtnClick(Sender: TObject);
 begin
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Externe Serveraktionen sind noch nicht verfügbar.');
+    CenteredShowMessage(Tr('common.externalUnavailable'));
     Exit;
   end;
   CreateBackupScript(ComposePath);
@@ -4508,6 +4709,13 @@ begin
       Font.Color := clYellow;
     end;
 
+    with AboutLbl do
+    begin
+      StyleElements := StyleElements - [seFont];
+      Transparent := True;
+      Font.Color := clYellow;
+    end;
+
    end;
 
    CheckScheduleAllowed;
@@ -4560,16 +4768,16 @@ begin
   ProgramUpdateLbl.Hide;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Externe Serveraktionen sind noch nicht verfügbar.');
+    CenteredShowMessage(Tr('common.externalUnavailable'));
     Exit;
   end;
   FRetentionRestartChoice := CenteredMessageDlg(
-    'Paperless muss neu gestartet werden, um die Einstellungen zu übernehmen. Möchten Sie Paperless neu starten?',
+    Tr('common.restartPaperless'),
     mtConfirmation, [mbYes, mbNo], 0);
   if (FRetentionRestartChoice <> mrYes) and (FRetentionRestartChoice <> mrNo) then Exit;
   Ini := TAppSettingsIni.Create(IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName);
@@ -4610,7 +4818,7 @@ begin
         CreatePlannedBackupCmdScript(PlannedScript, ComposeFile, BackupBase, AppDataFolder, KeepBackupsSpE.Value);
       except
         on E: Exception do
-          CenteredShowMessage('Die Anzahl wurde gespeichert. Das geplante Backup-Skript konnte nicht aktualisiert werden: ' + E.Message);
+          CenteredShowMessage(TrFmt('retention.scriptNotUpdated', [E.Message]));
       end;
     end;
   end;
@@ -4708,12 +4916,12 @@ begin
   ProgramUpdateLbl.Hide;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Externe Serveraktionen sind noch nicht verfügbar.');
+    CenteredShowMessage(Tr('common.externalUnavailable'));
     Exit;
   end;
   // Create a script that removes the scheduled task.
@@ -4739,11 +4947,11 @@ begin
         GetExitCodeProcess(ShellExecuteInfo.hProcess, ExitCode);
         CloseHandle(ShellExecuteInfo.hProcess);
         if ExitCode <> 0 then
-          CenteredShowMessage('Der geplante Backup-Zeitplan konnte nicht vollständig entfernt werden.');
+          CenteredShowMessage(Tr('schedule.removeIncomplete'));
       end;
     end
     else
-      CenteredShowMessage('Zeitplan-Entfernen-Skript konnte nicht gestartet werden.');
+      CenteredShowMessage(Tr('schedule.removeStartFailed'));
   finally
     DeleteGeneratedScriptFile(CmdTargetPath);
   end;
@@ -4762,14 +4970,13 @@ begin
   finally
     Ini.Free;
   end;
-  CenteredShowMessage('Der geplante Backup-Zeitplan wurde entfernt.');
+  CenteredShowMessage(Tr('schedule.removed'));
 end;
 
 // Gespeicherte Zeitplaneinstellungen in die Formularsteuerelemente laden.
 procedure TMainformFrm.LoadScheduleSettings;
 var
   Ini: TAppSettingsIni;
-  ComposeFile, PlannedScript: string;
 begin
   Ini := TAppSettingsIni.Create(IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName);
   try
@@ -4799,32 +5006,11 @@ begin
     except
       KeepBackupsSpE.Value := 0;
     end;
-    ComposeFile := Ini.ReadString('Pfade', 'DockerComposePfad', '').Trim;
   finally
     Ini.Free;
   end;
 
-  // Upgrade an existing generated task script in place before its next scheduled run.
-  // Ein vorhandenes Aufgabenskript vor dem nächsten geplanten Lauf am selben Pfad aktualisieren.
-  if LocalInstallationSelected and not ExternalInstallationSelected and InstallationPathReady then
-  begin
-    if System.SysUtils.DirectoryExists(ComposeFile) then
-      ComposeFile := TPath.Combine(ComposeFile, DockerComposeFileName);
-    if FileExists(ComposeFile) then
-    begin
-      PlannedScript := TPath.Combine(ExtractFilePath(ComposeFile), 'paperless-backup-geplant.ps1');
-      try
-        if FileExists(PlannedScript) and not TFile.ReadAllText(PlannedScript, TEncoding.UTF8).StartsWith(LocalBackupScriptMarker) then
-          CreateBackupPlanScript(ComposeFile);
-      except
-        on E: Exception do
-        begin
-          LogWarning('Planned backup script could not be refreshed: ' + E.Message);
-          CenteredShowMessage('Das vorhandene Aufgabenskript konnte nicht aktualisiert werden: ' + E.Message);
-        end;
-      end;
-    end;
-  end;
+  RefreshPlannedBackupScript;
 
   // Update the UI after loading settings.
   // Die Oberfläche nach dem Laden der Einstellungen aktualisieren.
@@ -4854,17 +5040,17 @@ begin
   ProgramUpdateLbl.Hide;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Externe Serveraktionen sind noch nicht verfügbar.');
+    CenteredShowMessage(Tr('common.externalUnavailable'));
     Exit;
   end;
   ScriptPath := '';
   OriginalButtonText := CreateBackupPlanBtn.Caption;
-  CreateBackupPlanBtn.Caption := 'Bitte warten ...';
+  CreateBackupPlanBtn.Caption := Tr('common.wait');
   CreateBackupPlanBtn.Enabled := False;
   try
   SaveScheduleSettings;
@@ -4885,9 +5071,7 @@ begin
   if (ComposePathFromIni = '') or
      not FileExists(ComposePathFromIni) then
   begin
-    CenteredShowMessage('Fehlender Docker-Compose-Pfad.' + sLineBreak +
-                'Bitte führen Sie zuerst ein reguläres Backup durch,' + sLineBreak +
-                'damit der Speicherort festgelegt werden kann.');
+    CenteredShowMessage(Tr('schedule.composePathMissing'));
     Exit;
   end;
 
@@ -4906,7 +5090,7 @@ begin
   if SundayCB.Checked then Weekdays := Weekdays + 'SUN,';
   if Weekdays = '' then
   begin
-    CenteredShowMessage('Bitte wählen Sie mindestens einen Wochentag aus.');
+    CenteredShowMessage(Tr('schedule.weekdayMissing'));
     Exit;
   end;
   Delete(Weekdays, Length(Weekdays), 1);
@@ -4923,7 +5107,7 @@ begin
       ComposePath := IncludeTrailingPathDelimiter(ComposePath) + DockerComposeFileName;
     if ComposePath = '' then
     begin
-      CenteredShowMessage('Fehler: Kein Docker-Compose-Pfad in der INI gespeichert.');
+      CenteredShowMessage(Tr('schedule.composePathNotSaved'));
       Exit;
     end;
 
@@ -4934,7 +5118,7 @@ begin
 
     TargetCmdPath := IncludeTrailingPathDelimiter(ExtractFilePath(ComposePath)) + 'paperless-backup-geplant.ps1';
   except
-    CenteredShowMessage('Fehler beim Lesen des Compose-Pfads.');
+    CenteredShowMessage(Tr('schedule.composePathReadFailed'));
     Exit;
   end;
 
@@ -4942,7 +5126,7 @@ begin
   TargetCmdPath := IncludeTrailingPathDelimiter(ExtractFilePath(ComposePath)) + 'paperless-backup-geplant.ps1';
   if not FileExists(TargetCmdPath) then
   begin
-    CenteredShowMessage('Das geplante Backup-Skript wurde nicht gefunden:' + sLineBreak + TargetCmdPath + sLineBreak + 'Bitte erzeugen Sie es zuerst.');
+    CenteredShowMessage(TrFmt('schedule.scriptMissingCreate', [TargetCmdPath]));
     Exit;
   end;
   // Write the scheduler setup script.
@@ -4969,15 +5153,15 @@ begin
       GetExitCodeProcess(ShellExecuteInfo.hProcess, ExitCode);
       CloseHandle(ShellExecuteInfo.hProcess);
       if ExitCode = 0 then
-        CenteredShowMessage('Geplantes Backup wurde erfolgreich angelegt.')
+        CenteredShowMessage(Tr('schedule.created'))
       else
-        CenteredShowMessage('Geplantes Backup konnte nicht angelegt werden.');
+        CenteredShowMessage(Tr('schedule.createFailed'));
     end
     else
-      CenteredShowMessage('Geplantes Backup konnte nicht angelegt werden.');
+      CenteredShowMessage(Tr('schedule.createFailed'));
   end
   else
-    CenteredShowMessage('Zeitplan-Anlegen-Skript konnte nicht gestartet werden.');
+    CenteredShowMessage(Tr('schedule.createStartFailed'));
   finally
     DeleteGeneratedScriptFile(ScriptPath);
     CreateBackupPlanBtn.Caption := OriginalButtonText;
@@ -5040,7 +5224,7 @@ begin
         end;
       except
         on E: Exception do
-          CenteredShowMessage('Fehler beim Laden der Konfiguration: ' + E.Message);
+          CenteredShowMessage(TrFmt('email.loadFailed', [E.Message]));
       end;
     finally
       EnvList.Free;
@@ -5048,7 +5232,7 @@ begin
   end
   else
   begin
-    CenteredShowMessage('Die Datei "email-versand.env" existiert nicht.');
+    CenteredShowMessage(Tr('email.fileMissing'));
   end;
 end;
 
@@ -5075,7 +5259,7 @@ begin
   ProgramUpdateLbl.Hide;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   // Always update the saved server project. Send only explicit tag edits.
@@ -5085,7 +5269,7 @@ begin
     if ScriptBusy or FServerBackupCheckActive or ApplicationClosing then Exit;
     if FStartupCheckHandle <> 0 then
     begin
-      CenteredShowMessage('Die SSH-Verbindung wird noch geprüft. Bitte danach erneut auf Einstellungen speichern klicken.');
+      CenteredShowMessage(Tr('settings.connectionChecking'));
       Exit;
     end;
     // Keep the same field order as the version snapshot and the server worker.
@@ -5103,12 +5287,10 @@ begin
         VersionTags[I] := ''
       else if VersionTags[I] = '' then
       begin
-        CenteredShowMessage('Bitte für jedes geänderte Versionsfeld einen Image-Tag angeben.');
+        CenteredShowMessage(Tr('settings.tagMissing'));
         Exit;
       end;
-    if CenteredMessageDlg('Paperless auf dem gespeicherten Server aktualisieren?' + sLineBreak + sLineBreak +
-      'Das Programm verwendet die aktuelle Compose-Datei auf dem Server und übernimmt geänderte Image-Tags. ' +
-      'Paperless wird heruntergefahren und nach dem Download der Images neu gestartet.',
+    if CenteredMessageDlg(Tr('settings.serverUpdateConfirm'),
       mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
     SettingsSavedLbl.Visible := False;
     TabControl1.TabIndex := 0;
@@ -5122,8 +5304,7 @@ begin
   else if Sender <> nil then
   begin
     RestartChoice := CenteredMessageDlg(
-      'Paperless muss neu gestartet werden, um die Einstellungen zu übernehmen. ' +
-      'Möchten Sie Paperless neu starten?', mtConfirmation, [mbYes, mbNo], 0);
+      Tr('common.restartPaperless'), mtConfirmation, [mbYes, mbNo], 0);
     if (RestartChoice <> mrYes) and (RestartChoice <> mrNo) then Exit;
   end;
   Ini := TAppSettingsIni.Create(IncludeTrailingPathDelimiter(AppDataFolder) + SettingsFileName);
@@ -5185,10 +5366,8 @@ begin
     IsUpdate := True;
     if not IsRestoreApplyingSettings then
       CenteredMessageBox(
-        'Paperless wird heruntergefahren und es wird nach Updates gesucht. ' + #13#10 +
-        'Sollten Updates vorliegen, werden diese installiert.' + #13#10 +
-        'Geben Sie Paperless nach dem Neustart Zeit.',
-        'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+        Tr('settings.updateInfo'),
+        Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
     TabControl1.TabIndex := 0;
     TabControl1Change(TabControl1);
     // Revoke version edit permission after the tab switch; saved values remain intact.
@@ -5219,7 +5398,7 @@ begin
   // Sicherstellen, dass der AppData-Ordner existiert.
   if not System.SysUtils.DirectoryExists(AppDataFolder) then
   begin
-    CenteredShowMessage('Der angegebene AppData-Ordner existiert nicht.');
+    CenteredShowMessage(Tr('common.appDataMissing'));
     Exit;
   end;
   if ExistingEmailEnvIsConfigured(EnvFilePath) then
@@ -5265,7 +5444,7 @@ begin
     EnvList.SaveToFile(EnvFilePath, TEncoding.UTF8);
   except
     on E: Exception do
-      CenteredShowMessage('Fehler beim Speichern der Datei: ' + E.Message);
+      CenteredShowMessage(TrFmt('common.fileSaveFailed', [E.Message]));
   end;
   // Clean up.
   // Aufräumen.
@@ -5283,12 +5462,12 @@ begin
   ProgramUpdateLbl.Hide;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Externe Serveraktionen sind noch nicht verfügbar.');
+    CenteredShowMessage(Tr('common.externalUnavailable'));
     Exit;
   end;
   SettingsSaved := False;
@@ -5300,7 +5479,7 @@ begin
   // Sicherstellen, dass der AppData-Ordner existiert.
   if not System.SysUtils.DirectoryExists(AppDataFolder) then
   begin
-    CenteredShowMessage('Der angegebene AppData-Ordner existiert nicht.');
+    CenteredShowMessage(Tr('common.appDataMissing'));
     Exit;
   end;
   if ExistingEmailEnvIsConfigured(EnvFilePath) and
@@ -5312,17 +5491,16 @@ begin
      (SSLoTLSRg.ItemIndex = -1) then
   begin
     LoadEmailSettings;
-    CenteredShowMessage('Vorhandene Mail-Einstellungen wurden geladen und nicht überschrieben.');
+    CenteredShowMessage(Tr('email.existingLoaded'));
     Exit;
   end;
   if CenteredMessageDlg(
-    'Paperless muss neu gestartet werden, um die Einstellungen zu übernehmen. ' +
-    'Möchten Sie die E-Mail-Einstellungen speichern und Paperless neu starten?',
+    Tr('email.saveConfirm'),
     mtConfirmation,
     [mbOk, mbCancel],
     0) <> mrOk then
   begin
-    CenteredShowMessage('Der Vorgang wurde abgebrochen.');
+    CenteredShowMessage(Tr('common.cancelled'));
     Exit;
   end;
   // Build the .env file content.
@@ -5364,7 +5542,7 @@ begin
     SettingsSaved := True;
   except
     on E: Exception do
-      CenteredShowMessage('Fehler beim Speichern der Datei: ' + E.Message);
+      CenteredShowMessage(TrFmt('common.fileSaveFailed', [E.Message]));
   end;
 
   // Clean up.
@@ -5398,7 +5576,7 @@ begin
   // Sicherstellen, dass der AppData-Ordner existiert.
   if not System.SysUtils.DirectoryExists(AppDataFolder) then
   begin
-    CenteredShowMessage('Der angegebene AppData-Ordner existiert nicht.');
+    CenteredShowMessage(Tr('common.appDataMissing'));
     Exit;
   end;
 
@@ -5461,7 +5639,7 @@ begin
       // Speicherfehler anzeigen.
       except
         on E: Exception do
-          CenteredShowMessage('Fehler beim Speichern der Datei: ' + E.Message);
+          CenteredShowMessage(TrFmt('common.fileSaveFailed', [E.Message]));
     end;
     // Clean up.
     // Aufräumen.
@@ -5490,7 +5668,7 @@ begin
     CreatePlannedBackupCmdScript(ScriptPath, ComposePath, BackupBase, AppDataFolder, KeepBackupsSpE.Value);
   except
     on E: Exception do
-      CenteredShowMessage('Das geplante Backup-Skript konnte nicht aktualisiert werden: ' + E.Message);
+      CenteredShowMessage(TrFmt('schedule.scriptNotUpdated', [E.Message]));
   end;
 end;
 
@@ -5503,7 +5681,7 @@ begin
   CmdPath := IncludeTrailingPathDelimiter(AppDataFolder) + 'GeplanterBackupTaskSkript.ps1';
   if not FileExists(CmdPath) then
   begin
-    CenteredShowMessage('Das geplante Backup-Skript wurde nicht gefunden: ' + CmdPath);
+    CenteredShowMessage(TrFmt('schedule.scriptMissing', [CmdPath]));
     Exit;
   end;
   MarkGeneratedScriptHidden(CmdPath);
@@ -5518,7 +5696,7 @@ begin
     CloseHandle(PI.hProcess);
   end
   else
-    CenteredShowMessage('Geplantes Backup-Skript konnte nicht gestartet werden.');
+    CenteredShowMessage(Tr('schedule.scriptStartFailed'));
 end;
 
 // Reserved click handler for the static text control.
@@ -5550,12 +5728,12 @@ begin
   if ScriptBusy or FLocalRestoreActive or FServerBackupCheckActive or ApplicationClosing then Exit;
   if LocalInstallationSelected = ExternalInstallationSelected then
   begin
-    CenteredShowMessage('Die Betriebsart ist nicht eindeutig. Bitte die Einstellungen prüfen.');
+    CenteredShowMessage(Tr('common.modeAmbiguous'));
     Exit;
   end;
   if LocalInstallationSelected and FLocalStartupPending then
   begin
-    CenteredShowMessage('Bitte das Programm neu starten, um die lokale Installation vorzubereiten.');
+    CenteredShowMessage(Tr('common.restartForLocal'));
     Exit;
   end;
   if ExternalInstallationSelected then
@@ -5563,14 +5741,10 @@ begin
     // Keep the server mode out of the local restore and folder picker.
     // Im Servermodus die lokale Wiederherstellung und Ordnerauswahl überspringen.
     CenteredMessageBox(
-      'Wenn Sie lokale Backups wiederherstellen möchten, müssen Sie diese zunächst mit ' +
-      '„Backup zum Server senden“ in den gespeicherten Backupordner auf dem Server kopieren.',
-      'Backup auf dem Server wiederherstellen', MB_OK or MB_ICONINFORMATION);
+      Tr('server.restore.uploadFirst'),
+      Tr('server.restore.title'), MB_OK or MB_ICONINFORMATION);
     case CenteredMessageDlg(
-      'Ja: Ein Backup aus dem gespeicherten Serverordner zur Wiederherstellung auswählen.' +
-      sLineBreak + sLineBreak +
-      'Nein: Den Status der letzten oder laufenden Server-Wiederherstellung abfragen.' + sLineBreak +
-      'Abbrechen: Dialog schließen.',
+      Tr('server.restore.choice'),
       mtConfirmation, [mbYes, mbNo, mbCancel], 0) of
       mrYes: BeginServerBackupCheck('', sbaListRestoreBackups);
       mrNo: BeginServerBackupCheck('', sbaWatchRestore);
@@ -5591,7 +5765,7 @@ begin
       IsRestoreApplyingSettings := False;
       if ComposePath = '' then
       begin
-        CenteredShowMessage('Bitte zuerst den Paperless-Ordner auswählen.');
+        CenteredShowMessage(Tr('backup.selectPaperlessFolder'));
         StartPaperlessBackupBtn.Enabled := True;
         RestorePaperlessBackupBtn.Enabled := True;
         Exit;
@@ -5610,28 +5784,26 @@ begin
       FolderDialog := TFileOpenDialog.Create(nil);
       try
         FolderDialog.Options := [fdoPickFolders];
-        FolderDialog.Title := 'Bitte den Ordner mit Ihrem Paperless-Backup auswählen.';
+        FolderDialog.Title := Tr('restore.selectFolder');
         FolderDialog.DefaultFolder := RestoreDefaultFolder;
         if CenteredFolderDialogExecute(FolderDialog) then
         begin
           BackupFolder := FolderDialog.FileName;
           BackupWiederherProgNeuStartLbl.Visible := True;
-          BackupWiederherProgNeuStartLbl.Caption := 'Backup wird geprüft. Bitte warten ...';
+          BackupWiederherProgNeuStartLbl.Caption := Tr('restore.checking');
           Application.ProcessMessages;
           BackupSizeBytes := GetDirectorySizeBytes(BackupFolder);
           RestoreEstimatedSeconds := EstimateRestoreDurationSeconds(BackupSizeBytes);
           RestoreEstimateText := 'Restore estimate available';
-          RestoreEstimateLogText := Format('Backup-Größe: %s. Geschätzte Wiederherstellungsdauer: %s.',
+          RestoreEstimateLogText := Format('backup size %s, estimated duration %s.',
             [FormatByteSize(BackupSizeBytes), EstimateRestoreDurationText(BackupSizeBytes)]);
-          BackupWiederherProgNeuStartLbl.Caption := 'Wiederherstellung wird vorbereitet. Bitte warten ...';
+          BackupWiederherProgNeuStartLbl.Caption := Tr('restore.preparing');
           LogInfo('Restore estimate for "' + BackupFolder + '": ' + RestoreEstimateLogText);
           Application.ProcessMessages;
           if ValidateRestoreBackupFolder(BackupFolder) then
           begin
             if CenteredMessageDlg(
-              'Verwenden Sie nur ein Backup, dessen Herkunft Sie kennen und dem Sie vertrauen. ' +
-              'Die enthaltene SQL-Datei wird von PostgreSQL ausgeführt.' + sLineBreak + sLineBreak +
-              'Paperless wird während der Wiederherstellung angehalten. Jetzt fortfahren?',
+              Tr('restore.trustConfirm'),
               mtWarning, [mbYes, mbNo], 0) <> mrYes then
             begin
               ClearRestoreProgressState;
@@ -5643,7 +5815,7 @@ begin
             if KeyPreparationCancelled then
             begin
               ClearRestoreProgressState;
-              BackupWiederherProgNeuStartLbl.Caption := 'Wiederherstellung abgebrochen.';
+              BackupWiederherProgNeuStartLbl.Caption := Tr('restore.cancelled');
               StartPaperlessBackupBtn.Enabled := True;
               RestorePaperlessBackupBtn.Enabled := True;
               Exit;
@@ -5655,12 +5827,12 @@ begin
           begin
             ClearRestoreProgressState;
             BackupWiederherProgNeuStartLbl.Visible := True;
-            BackupWiederherProgNeuStartLbl.Caption := 'Wiederherstellung abgebrochen.';
+            BackupWiederherProgNeuStartLbl.Caption := Tr('restore.cancelled');
           end;
         end
         else
         begin
-          CenteredShowMessage('Wiederherstellung abgebrochen – kein Backup-Ordner gewählt.');
+          CenteredShowMessage(Tr('restore.noFolder'));
         end;
       finally
         FolderDialog.Free;
@@ -5670,7 +5842,7 @@ begin
       begin
         ClearRestoreProgressState;
         LogWarning('Local restore could not be started: ' + E.Message);
-        CenteredShowMessage('Die Wiederherstellung konnte nicht gestartet werden: ' + E.Message);
+        CenteredShowMessage(TrFmt('restore.startFailed', [E.Message]));
       end;
     end;
   finally
@@ -5717,7 +5889,7 @@ begin
     if not IsValidHost(Host) or not TryStrToInt(WebPortText, WebPort) or
        (WebPort < 1) or (WebPort > 65535) then
     begin
-      CenteredShowMessage('Bitte zuerst eine gültige Serveradresse und einen Paperless-Webport speichern.');
+      CenteredShowMessage(Tr('main.serverAddressMissing'));
       Exit;
     end;
     // Bracket an IPv6 host before appending the web port to the URL.
@@ -5727,7 +5899,7 @@ begin
     BrowserUrl := Format('http://%s:%d/', [Host, WebPort]);
   end;
   if NativeInt(ShellExecute(Handle, 'open', PChar(BrowserUrl), nil, nil, SW_SHOWNORMAL)) <= 32 then
-    CenteredShowMessage('Paperless konnte nicht im Browser geöffnet werden.');
+    CenteredShowMessage(Tr('main.browserFailed'));
 end;
 // Stage key and mail files separately; the worker applies them inside the restore lock.
 // Schlüssel und Maildatei vorbereiten. Der Worker übernimmt sie innerhalb der Wiederherstellungssperre.
@@ -5768,13 +5940,11 @@ begin
           on E: Exception do
           begin
             LogWarning('Restore completed, but the key could not be saved in the settings.');
-            CenteredShowMessage('Paperless wurde wiederhergestellt. Der Schlüssel konnte nicht zusätzlich ' +
-              'in der Einstellungen.ini gespeichert werden. Bitte prüfen Sie dies vor dem nächsten Update.');
+            CenteredShowMessage(Tr('restore.keyNotSaved'));
           end;
         end;
       if HasRestoreMail then LoadEmailSettings;
-      CenteredShowMessage('Wiederherstellung abgeschlossen. Die Paperless-Weboberfläche ist erreichbar.' +
-        sLineBreak + sLineBreak + 'Logdatei: ' + FLocalRestoreLogPath);
+      CenteredShowMessage(TrFmt('restore.doneWithLog', [FLocalRestoreLogPath]));
     end;
   finally
     FLocalRestoreActive := False;
@@ -5809,17 +5979,17 @@ begin
     Cmd := BuildPowerShellCommand(CmdTargetPath, OutputLogPath); // Script path.
     // Skriptpfad.
     if IsRestoreApplyingSettings then
-      RunningStatus := 'Wiederherstellung wird abgeschlossen. Bitte warten ...'
+      RunningStatus := Tr('status.restoreFinishing')
     else if IsUpdate then
-      RunningStatus := 'Update wird gestartet. Bitte warten ...'
+      RunningStatus := Tr('status.updateStarting')
     else if IsPaperlessInstallation then
-      RunningStatus := 'Paperless-Installation wird gestartet. Bitte warten ...'
+      RunningStatus := Tr('status.installStarting')
     else if IsBackup then
-      RunningStatus := 'Backup wird gestartet. Bitte warten ...'
+      RunningStatus := Tr('status.backupStarting')
     else if RestoreEstimateText.Trim <> '' then
-      RunningStatus := 'Wiederherstellung wird gestartet. Bitte warten ...'
+      RunningStatus := Tr('status.restoreStarting')
     else
-      RunningStatus := 'Wiederherstellung wird gestartet. Bitte warten ...';
+      RunningStatus := Tr('status.restoreStarting');
     if IsPaperlessInstallation then
     begin
       InstallCancelRequested := False;
@@ -5847,40 +6017,28 @@ begin
         if ExitCode = 0 then
         begin
           if IsPaperlessInstallation = True then
-            SuccessStatus := 'Paperless-Installation abgeschlossen.'
+            SuccessStatus := Tr('status.installDone')
           else if IsBackup = True then
-            SuccessStatus := 'Backupvorgang abgeschlossen.'
+            SuccessStatus := Tr('status.backupDone')
           else
-            SuccessStatus := 'Wiederherstellung abgeschlossen.';
-          if (SuccessStatus <> 'Wiederherstellung abgeschlossen.') and not IsRestoreApplyingSettings then
+            SuccessStatus := Tr('status.restoreDone');
+          if (IsPaperlessInstallation or IsBackup) and not IsRestoreApplyingSettings then
             FinishScriptProgress(SuccessStatus, True);
           if IsPaperlessInstallation = True then
           begin
             WriteStandardVersionAfterInstallation;
             if Assigned(SetupFrm) then SetupFrm.InstallationSucceeded := True;
-            CenteredMessageBox('Paperless wurde erfolgreich installiert und gestartet.' + #13#10 +
-              'Nach Bestätigung wird die ComputerRalle-Website im Browser geöffnet (https://computerralle.de).' + #13#10 +
-              'Paperless erreichen Sie unter http://localhost:8001. Geben Sie Paperless ein wenig Zeit zum Starten.',
-              'Installation abgeschlossen', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+            CenteredMessageBox(Tr('setup.done'),
+              Tr('setup.doneTitle'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
             if not ApplicationClosing and not Application.Terminated then
               ShellExecute(0, 'open', ComputerRalleSetupUrl, nil, nil, SW_SHOWNORMAL);
-            SetupFrm.DockerGefundenLbl.Caption := 'Paperless erfolgreich installiert.';
+            SetupFrm.DockerGefundenLbl.Caption := Tr('setup.installed');
             SetupFrm.PaperlessInstallierenBtn.Enabled := False;
             SetupFrm.BitteBestaetigenLbl.Visible := True;
-            SetupFrm.HinweisMemo.Lines.Clear;
-            SetupFrm.HinweisMemo.Lines.Add('Ihr Paperless wurde erfolgreich installiert.');
-            SetupFrm.HinweisMemo.Lines.Add(' ');
-            SetupFrm.HinweisMemo.Lines.Add('Nun können Sie Paperless starten, indem Sie Ihren Browser öffnen');
-            SetupFrm.HinweisMemo.Lines.Add('und folgende Adresse eingeben oder kopieren und einfügen, oder oben den gelben Link klicken:');
-            SetupFrm.HinweisMemo.Lines.Add(' ');
-            SetupFrm.HinweisMemo.Lines.Add(PaperlessLocalUrl);
-            SetupFrm.HinweisMemo.Lines.Add(' ');
-            SetupFrm.HinweisMemo.Lines.Add('Bitte geben Sie dem System ein wenig Zeit, bevor Sie die Seite aufrufen.');
-            SetupFrm.HinweisMemo.Lines.Add(' ');
-            SetupFrm.HinweisMemo.Lines.Add('Nach dem Öffnen von Paperless werden Sie gebeten einen Benutzernamen und ein Passwort zu vergeben. Speichern Sie diese Zugangsdaten in einem Passwortmanager wie KeePassXC!');
+            SetupFrm.HinweisMemo.Text := TrFmt('setup.installedInfo', [PaperlessLocalUrl]);
             SetupFrm.LinkKlickLbl.Caption := PaperlessFallbackLocalUrl;
-            SetupFrm.Label1.Caption := 'Paperless öffnen:';
-            SetupFrm.SieBenoetigenDockerLbl.Caption := 'Alles installiert.';
+            SetupFrm.Label1.Caption := Tr('setup.openPaperless');
+            SetupFrm.SieBenoetigenDockerLbl.Caption := Tr('setup.allInstalled');
             SetupFrm.KeePassXCLbl.Visible := True;
             SetupFrm.Label1.Visible := True;
             SetupFrm.LinkKlickLbl.Visible := True;
@@ -5890,16 +6048,15 @@ begin
             SetupFrm.InstallationCancelBtn.Visible := False;
             SetupFrm.HinweisVerstandenBtn.Enabled := True;
             if SetupFrm.AdditionalLocalInstallation then
-              SetupFrm.HinweisVerstandenBtn.Caption := 'Lokale Installation verwenden';
+              SetupFrm.HinweisVerstandenBtn.Caption := Tr('setup.useLocal');
           end
           else if IsBackup = True then
           begin
             FManualBackupSucceeded := True;
             if not IsAutostart then
             begin
-              CenteredMessageBox('Backup abgeschlossen. Sie können das Programm jetzt schließen.' + #13#10 +
-              'Bitte geben Sie Paperless Zeit zum starten.',
-              'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+              CenteredMessageBox(Tr('status.backupDoneInfo'),
+              Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
             end;
             try
               WriteImageVersionWithSetupForm(BackupPath);
@@ -5910,30 +6067,28 @@ begin
           else if FLocalRestoreActive then
           begin
             FLocalRestoreSucceeded := True;
-            FinishScriptProgress('Wiederherstellung abgeschlossen.', True);
+            FinishScriptProgress(Tr('status.restoreDone'), True);
           end;
         end
         else
         begin
           if InstallCancelRequested and IsPaperlessInstallation then
           begin
-            FinishScriptProgress('Installation abgebrochen.', False);
+            FinishScriptProgress(Tr('status.installCancelled'), False);
             if Assigned(SetupFrm) then
               SetupFrm.HinweisVerstandenBtn.Enabled := True;
-            CenteredShowMessage('Installation wurde abgebrochen. Vorhandene Docker-Volumes und Images wurden erhalten.');
+            CenteredShowMessage(Tr('setup.cancelledKept'));
             IsPaperlessInstallation := False;
             InstallCancelRequested := False;
           end
           else
           begin
-            FinishScriptProgress('Vorgang fehlgeschlagen.', False);
+            FinishScriptProgress(Tr('status.failed'), False);
             if FLocalRestoreActive and FileExists(FLocalRestoreLogPath) then
-              CenteredShowMessage('Wiederherstellung fehlgeschlagen. Das Protokoll enthält das Ergebnis ' +
-                'der Rückkehr und gegebenenfalls den Pfad zu den Rückfalldateien.' +
-                sLineBreak + sLineBreak + 'Logdatei: ' + FLocalRestoreLogPath)
+              CenteredShowMessage(TrFmt('restore.failedWithLog', [FLocalRestoreLogPath]))
             else if IsBackup then
-              CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode) + sLineBreak + sLineBreak +
-                'Backup-Protokoll: ' + TPath.Combine(AppDataFolder, 'Backup.log'))
+              CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode) + sLineBreak + sLineBreak + TrFmt('backup.log',
+                [TPath.Combine(AppDataFolder, ManualBackupLogFileName)]))
             else
               CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode));
           end;
@@ -5955,26 +6110,25 @@ begin
           if FRetentionUpdateRequested then
             FRetentionUpdateSucceeded := True;
           if IsRestoreApplyingSettings then
-            FinishScriptProgress('Wiederherstellung abgeschlossen.', True)
+            FinishScriptProgress(Tr('status.restoreDone'), True)
           else
-            FinishScriptProgress('Update abgeschlossen.', True);
+            FinishScriptProgress(Tr('status.updateDone'), True);
           SaveBlankEmailSettings();
           if IsRestoreApplyingSettings then
           begin
-            CenteredMessageBox('Wiederherstellung abgeschlossen.', 'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+            CenteredMessageBox(Tr('status.restoreDone'), Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
             IsRestoreApplyingSettings := False;
             ClearRestoreProgressState;
           end
           else
-            CenteredMessageBox('Paperless wurde erfolgreich aktualisiert' + #13#10 +
-            'Sie können Paperless nun im Browser öffnen (http://localhost:8001). Geben Sie Paperless ein wenig Zeit zum starten.',
-            'Installation abgeschlossen', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+            CenteredMessageBox(Tr('status.updateDoneInfo'),
+            Tr('setup.doneTitle'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
           IsUpdate := False;
           PaperlessUpdate := False;
         end
         else
         begin
-          FinishScriptProgress('Paperless-Update fehlgeschlagen.', False);
+          FinishScriptProgress(Tr('status.updateFailed'), False);
           CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode));
           IsUpdate := False;
           PaperlessUpdate := False;
@@ -5985,8 +6139,8 @@ begin
     end
     else
     begin
-      FinishScriptProgress('Skript konnte nicht gestartet werden.', False);
-      CenteredShowMessage('Fehler beim Starten des Skripts.');
+      FinishScriptProgress(Tr('status.scriptNotStarted'), False);
+      CenteredShowMessage(Tr('status.scriptStartError'));
       IsUpdate := False;
       PaperlessUpdate := False;
       IsRestoreApplyingSettings := False;
@@ -6023,11 +6177,11 @@ begin
     Cmd := BuildPowerShellCommand(CmdTargetPath, OutputLogPath); // Script path.
     // Skriptpfad.
     if WasApplyingEmailSettings then
-      RunningStatus := 'Mail-Einstellungen werden angewendet. Bitte warten ...'
+      RunningStatus := Tr('status.mailApplying')
     else if PaperlessUpdate then
-      RunningStatus := 'Update wird gestartet. Bitte warten ...'
+      RunningStatus := Tr('status.updateStarting')
     else
-      RunningStatus := 'Neustart wird gestartet. Bitte warten ...';
+      RunningStatus := Tr('status.restartStarting');
     PrepareScriptProgress(RunningStatus);
     if PaperlessUpdate = False then
     begin
@@ -6051,22 +6205,20 @@ begin
         begin
           if WasApplyingEmailSettings then
           begin
-            FinishScriptProgress('Mail-Einstellungen angewendet.', True);
-            CenteredMessageBox('Mail-Einstellungen wurden angewendet. Sie können das Programm jetzt schließen.' + #13#10 +
-              'Bitte geben Sie den Paperless Komponenten Zeit zum starten.',
-              'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+            FinishScriptProgress(Tr('status.mailApplied'), True);
+            CenteredMessageBox(Tr('status.mailAppliedInfo'),
+              Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
           end
           else
           begin
-            FinishScriptProgress('Neustart abgeschlossen.', True);
-            CenteredMessageBox('Neustart abgeschlossen. Sie können das Programm jetzt schließen.' + #13#10 +
-              'Bitte geben Sie den Paperless Komponenten Zeit zum starten.',
-              'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+            FinishScriptProgress(Tr('status.restartDone'), True);
+            CenteredMessageBox(Tr('status.restartDoneInfo'),
+              Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
           end;
         end
         else
         begin
-          FinishScriptProgress('Neustart fehlgeschlagen.', False);
+          FinishScriptProgress(Tr('status.restartFailed'), False);
           // Show a failure message when the process returns an error.
           // Eine Fehlermeldung anzeigen, wenn der Prozess einen Fehler zurückgibt.
           CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode));
@@ -6074,8 +6226,8 @@ begin
       end
       else
       begin
-        FinishScriptProgress('Skript konnte nicht gestartet werden.', False);
-        CenteredShowMessage('Fehler beim Starten des Prozesses.');
+        FinishScriptProgress(Tr('status.scriptNotStarted'), False);
+        CenteredShowMessage(Tr('status.processStartError'));
       end;
       ActiveControl := nil; // Remove focus from the current control.
       // Den Fokus vom aktuellen Steuerelement entfernen.
@@ -6102,15 +6254,13 @@ begin
         // Exit-Code 0 bedeutet Erfolg.
         if ExitCode = 0 then
         begin
-          FinishScriptProgress('Update abgeschlossen.', True);
-          CenteredMessageBox('Neustart und Updatesuche abgeschlossen. Sie können das Programm jetzt schließen.' + #13#10 +
-            'Bitte geben Sie den Paperless Komponenten Zeit zum starten.' + #13#10 +
-            'Lagen Updates vor, wurden diese installiert.',
-            'Info', MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
+          FinishScriptProgress(Tr('status.updateDone'), True);
+          CenteredMessageBox(Tr('status.restartUpdateDoneInfo'),
+            Tr('common.info'), MB_OK or MB_ICONINFORMATION or MB_TOPMOST);
         end
         else
         begin
-          FinishScriptProgress('Neustart und Updatesuche fehlgeschlagen.', False);
+          FinishScriptProgress(Tr('status.restartUpdateFailed'), False);
           // Show a failure message when the process returns an error.
           // Eine Fehlermeldung anzeigen, wenn der Prozess einen Fehler zurückgibt.
           CenteredShowMessage(ScriptFailureMessage(OutputLogPath, ExitCode));
@@ -6118,8 +6268,8 @@ begin
       end
       else
       begin
-        FinishScriptProgress('Skript konnte nicht gestartet werden.', False);
-        CenteredShowMessage('Fehler beim Starten des Prozesses.');
+        FinishScriptProgress(Tr('status.scriptNotStarted'), False);
+        CenteredShowMessage(Tr('status.processStartError'));
       end;
       ActiveControl := nil; // Remove focus from the current control.
       // Den Fokus vom aktuellen Steuerelement entfernen.
@@ -6137,7 +6287,7 @@ begin
   // Abbrechen, wenn kein Compose-Pfad übergeben wurde.
   if ComposePath.Trim = '' then
   begin
-    CenteredShowMessage('Fehler: Es wurde kein gültiger Compose-Pfad gewählt.');
+    CenteredShowMessage(Tr('status.composePathInvalid'));
     Exit;
   end;
   ComposeName := StringReplace(ExtractFileName(ExcludeTrailingPathDelimiter(ComposePath)), ' ', '-', [rfReplaceAll]);
@@ -6176,6 +6326,22 @@ begin
   HelpPan.Visible := False;
   SettingsSavedLbl.Visible:=False;
 end;
+// Show the hints that match the current scheduling state.
+// Die zum aktuellen Planungszustand passenden Hinweise anzeigen.
+procedure TMainformFrm.UpdateScheduleHints;
+begin
+  if BackupPlanPan.Enabled then
+  begin
+    Label13.Caption := Tr('schedule.containersStop');
+    Label20.Caption := Tr('retention.driveSize');
+  end
+  else
+  begin
+    Label13.Caption := Tr('schedule.backupFirst');
+    Label20.Caption := Tr('retention.backupFirst');
+  end;
+end;
+
 // Enable scheduling only after compose file and backup target are known.
 // Zeitplanung erst aktivieren, wenn Compose-Datei und Backup-Ziel bekannt sind.
 procedure TMainformFrm.CheckScheduleAllowed;
@@ -6204,8 +6370,6 @@ begin
     CreateBackupPlanBtn.Enabled := True;
     SaveRetentionBtn.Enabled := True;
     DeleteBackupPlanBtn.Enabled := True;
-    Label13.Caption := 'Beachten Sie, dass bei einem Plan die Paperless-Container gestoppt werden.';
-    Label20.Caption := 'Beachten Sie die Laufwerksgröße.';
   end
   else
   begin
@@ -6216,11 +6380,15 @@ begin
     CreateBackupPlanBtn.Enabled := False;
     SaveRetentionBtn.Enabled := False;
     DeleteBackupPlanBtn.Enabled := False;
-    Label13.Caption := 'Vor der Planung muss ein Backup erstellt werden.';
-    Label20.Caption := 'Vor der Einrichtung muss ein Backup erstellt werden.';
   end;
+  UpdateScheduleHints;
 end;
 
+
+const
+  // Language-independent start of the volume list in ContainerUndVolumesInfo.txt.
+  // Sprachunabhängiger Beginn der Volume-Liste in ContainerUndVolumesInfo.txt.
+  ContainerInfoVolumeSection = '[volumes]';
 
 // Detect container and volume names and write them to a small helper text file.
 // Container- und Volume-Namen erkennen und in eine kleine Hilfsdatei schreiben.
@@ -6235,7 +6403,7 @@ begin
 
   if not FileExists(ComposeYmlPath) then
   begin
-    CenteredShowMessage('Fehler: docker-compose.yml wurde im gewählten Ordner nicht gefunden.');
+    CenteredShowMessage(Tr('status.composeFileMissing'));
     Exit;
   end;
 
@@ -6243,8 +6411,8 @@ begin
   ContainerLines := TStringList.Create;
   VolumeLines := TStringList.Create;
   try
-    SL.Add('Container aus der ComputerRalle Paperless docker-compose.yml');
-    SL.Add('Programm: ' + ExtractFileName(Application.ExeName) + ' – Version: ' + GetFileVersion(Application.ExeName));
+    SL.Add(Tr('info.containers'));
+    SL.Add(TrFmt('info.program', [ExtractFileName(Application.ExeName), GetFileVersion(Application.ExeName)]));
     SL.Add('');
 
     CmdOutput := ExecuteShellCommand('docker', 'compose -f "' + ComposeYmlPath + '" ps --format "{{.Name}}"');
@@ -6252,7 +6420,8 @@ begin
     SL.AddStrings(ContainerLines);
 
     SL.Add('');
-    SL.Add('Volumes aus der ComputerRalle Paperless docker-compose.yml');
+    SL.Add(ContainerInfoVolumeSection);
+    SL.Add(Tr('info.volumes'));
 
     CmdOutput := ExecuteShellCommand('docker', 'volume ls --format "{{.Name}}"');
     VolumeLines.Text := Trim(CmdOutput);
@@ -6418,17 +6587,20 @@ begin
 
       if Line = '' then Continue;
 
-      if Line.StartsWith('Volumes aus') then
+      // Files written by older program versions have only the German heading.
+      // Dateien älterer Programmversionen enthalten nur die deutsche Überschrift.
+      if (Line = ContainerInfoVolumeSection) or Line.StartsWith('Volumes aus') then
       begin
         InVolumeSection := True;
         Continue;
       end;
 
+      // Headings contain spaces, container and volume names never do.
+      // Überschriften enthalten Leerzeichen, Container- und Volume-Namen nie.
+      if Line.Contains(' ') then Continue;
+
       if not InVolumeSection then
       begin
-        if Line.StartsWith('Container aus') then Continue;
-        if Line.StartsWith('Programm:') then Continue;
-
         if Line.Contains('-db-') then
           PaperlessDBName := Line
         else if Line.Contains('-paperless-') then
@@ -6455,7 +6627,7 @@ begin
   finally
     SL.Free;
   end;
-  TFile.WriteAllText(IncludeTrailingPathDelimiter(AppDataFolder) + 'BackupPfadeLog.txt', 'Beim Backup verwendete Variablen:' + sLineBreak + 'PaperlessDBName=' + PaperlessDBName + sLineBreak + 'PaperlessCTName=' + PaperlessCTName + sLineBreak + 'PaperlessBrokerName=' + PaperlessBrokerName + sLineBreak + 'PaperlessTikaName=' + PaperlessTikaName + sLineBreak + 'PaperlessGotenbergName=' + PaperlessGotenbergName + sLineBreak + 'Volume_data=' + Volume_data + sLineBreak + 'Volume_db_data=' + Volume_db_data + sLineBreak + 'Volume_export=' + Volume_export + sLineBreak + 'Volume_media=' + Volume_media, TEncoding.UTF8);
+  TFile.WriteAllText(IncludeTrailingPathDelimiter(AppDataFolder) + 'BackupPfadeLog.txt', Tr('backup.variables') + sLineBreak + 'PaperlessDBName=' + PaperlessDBName + sLineBreak + 'PaperlessCTName=' + PaperlessCTName + sLineBreak + 'PaperlessBrokerName=' + PaperlessBrokerName + sLineBreak + 'PaperlessTikaName=' + PaperlessTikaName + sLineBreak + 'PaperlessGotenbergName=' + PaperlessGotenbergName + sLineBreak + 'Volume_data=' + Volume_data + sLineBreak + 'Volume_db_data=' + Volume_db_data + sLineBreak + 'Volume_export=' + Volume_export + sLineBreak + 'Volume_media=' + Volume_media, TEncoding.UTF8);
 end;
 
 // --------------------------------------------------------------
@@ -6498,12 +6670,17 @@ procedure TMainformFrm.NewsletterLblClick(Sender: TObject);
 begin
   ShellExecute(0, 'open', NewsletterUrl, nil, nil, SW_SHOWNORMAL);
 end;
+// Das Fenster "Über dieses Programm" mit Version und Mitwirkenden anzeigen.
+procedure TMainformFrm.AboutLblClick(Sender: TObject);
+begin
+  ShowAboutDialog(GetExeVersion);
+end;
 // Den Changelog im Browser öffnen.
 procedure TMainformFrm.ChangelogBtnClick(Sender: TObject);
 begin
   ProgramUpdateLbl.Hide;
   if NativeInt(ShellExecute(Handle, 'open', PChar(ChangelogUrl), nil, nil, SW_SHOWNORMAL)) <= 32 then
-    CenteredShowMessage('Der Changelog konnte nicht im Browser geöffnet werden.');
+    CenteredShowMessage(Tr('main.changelogFailed'));
 end;
 
 // Die Programm-Downloadseite öffnen, wenn ein Update verfügbar ist.
