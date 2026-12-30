@@ -65,6 +65,8 @@
     "help.computerTopics": "More computer topics",
     "help.newsletterHint": "Please subscribe to my newsletter",
     "help.newsletter": "To my newsletter",
+    "help.localizationHint": "Multilingual version",
+    "help.localizationCredit": "Hyeon Park, Jeongeon AI Tech",
     "schedule.currentSettings": "The following settings are currently saved:",
     "schedule.auto": "Run backup automatically on this schedule:",
     "schedule.monday": "Monday",

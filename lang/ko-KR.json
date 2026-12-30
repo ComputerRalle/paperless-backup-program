@@ -65,6 +65,8 @@
     "help.computerTopics": "그 밖의 컴퓨터 관련 자료",
     "help.newsletterHint": "뉴스레터를 구독해 주세요",
     "help.newsletter": "뉴스레터 바로가기",
+    "help.localizationHint": "다국어 버전",
+    "help.localizationCredit": "박현, 정언AI테크",
     "schedule.currentSettings": "현재 저장된 설정:",
     "schedule.auto": "다음 일정에 따라 자동으로 백업:",
     "schedule.monday": "월요일",

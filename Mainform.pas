@@ -183,6 +183,9 @@ type
     Label31: TLabel;
     NewsletterLbl: TLabel;
     AboutLbl: TLabel;
+    LocalizationHintLbl: TLabel;
+    LocalizationCreditLbl: TLabel;
+    LocalizationWebLbl: TLabel;
     LanguageLbl: TLabel;
     LanguageCombo: TComboBox;
     LanguageHintLbl: TLabel;
@@ -264,6 +267,7 @@ type
     procedure Web2LblClick(Sender: TObject);
     procedure NewsletterLblClick(Sender: TObject);
     procedure AboutLblClick(Sender: TObject);
+    procedure LocalizationWebLblClick(Sender: TObject);
     procedure LanguageComboChange(Sender: TObject);
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
     procedure StaticText1Click(Sender: TObject);
@@ -3870,6 +3874,8 @@ begin
   Label30.Caption := Tr('help.computerTopics');
   Label31.Caption := Tr('help.newsletterHint');
   NewsletterLbl.Caption := Tr('help.newsletter');
+  LocalizationHintLbl.Caption := Tr('help.localizationHint');
+  LocalizationCreditLbl.Caption := Tr('help.localizationCredit');
 end;
 
 // List the installed languages by their own names and select the current one.
@@ -4747,6 +4753,13 @@ begin
     end;
 
     with AboutLbl do
+    begin
+      StyleElements := StyleElements - [seFont];
+      Transparent := True;
+      Font.Color := clYellow;
+    end;
+
+    with LocalizationWebLbl do
     begin
       StyleElements := StyleElements - [seFont];
       Transparent := True;
@@ -6711,6 +6724,11 @@ end;
 procedure TMainformFrm.AboutLblClick(Sender: TObject);
 begin
   ShowAboutDialog(GetExeVersion);
+end;
+// Die Website des Partners für die Mehrsprachigkeit öffnen.
+procedure TMainformFrm.LocalizationWebLblClick(Sender: TObject);
+begin
+  ShellExecute(0, 'open', LocalizationPartnerUrl, nil, nil, SW_SHOWNORMAL);
 end;
 // Den Changelog im Browser öffnen.
 procedure TMainformFrm.ChangelogBtnClick(Sender: TObject);

@@ -123,6 +123,9 @@ const
   PaperlessLocalUrlWithSlash = 'http://localhost:8001/';
   PaperlessFallbackLocalUrl = PaperlessLocalUrl;
   ComputerRalleUrl = 'https://ralf-peter-kleinert.de';
+  // Website of the localization partner, shown in the Help tab.
+  // Website des Partners für die Mehrsprachigkeit, im Tab Hilfe angezeigt.
+  LocalizationPartnerUrl = 'https://www.j-aitech.com';
   ComputerRalleSetupUrl = 'https://computerralle.de';
   BuyMeACoffeeUrl = 'https://buymeacoffee.com/computerralle';
   KeePassHelpVideoUrl = 'https://www.youtube.com/watch?v=j4DWjU9XucI';

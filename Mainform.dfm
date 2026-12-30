@@ -139556,6 +139556,29 @@ object MainformFrm: TMainformFrm
         Caption = #220'ber dieses Programm'
         OnClick = AboutLblClick
       end
+      object LocalizationHintLbl: TLabel
+        Left = 467
+        Top = 314
+        Width = 168
+        Height = 18
+        Caption = 'Mehrsprachige Version'
+      end
+      object LocalizationCreditLbl: TLabel
+        Left = 467
+        Top = 344
+        Width = 214
+        Height = 18
+        Caption = 'Hyeon Park, Jeongeon AI Tech'
+      end
+      object LocalizationWebLbl: TLabel
+        Left = 467
+        Top = 374
+        Width = 130
+        Height = 18
+        Cursor = crHandPoint
+        Caption = 'www.j-aitech.com'
+        OnClick = LocalizationWebLblClick
+      end
       object Panel16: TPanel
         Left = 0
         Top = 0
