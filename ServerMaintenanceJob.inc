@@ -25,7 +25,7 @@
   Lines.Add('}');
   Lines.Add('function InvokeDetachedJob([string]$worker,[string]$arguments='''') {');
   Lines.Add(' $job=''/var/tmp/paperless-job-''+[Guid]::NewGuid().ToString(''N'');$q=ShArg $job');
-  Lines.Add(' $log.WriteLine(''Serverauftrag: ''+$job)');
+  Lines.Add(' $log.WriteLine(' + PsMsg('script.msg.serverJob', ['$job']) + ')');
   Lines.Add(' $runner=@''');
   Lines.Add('#!/bin/bash');
   Lines.Add('set -u');
@@ -74,12 +74,12 @@
   Lines.Add('   break');
   Lines.Add('  } catch {');
   Lines.Add('   if($_.Exception.Message -notmatch ''^ssh_(exit_255|timeout|start)$''){throw}');
-  Lines.Add('   SetProgress ''SSH-Verbindung unterbrochen. Vorbereitung wird in 5 Sekunden erneut versucht.''');
+  Lines.Add('   SetProgress ' + PsMsg('script.msg.sshPrepareRetry'));
   Lines.Add('   Start-Sleep -Seconds 5');
   Lines.Add('  }');
   Lines.Add(' }');
-  Lines.Add(' # Root jobs use the system manager, including protection from login-session cleanup.');
-  Lines.Add(' # Root-Aufträge laufen unter dem Systemmanager, unabhängig vom Aufräumen der Anmeldesitzung.');
+  // Root jobs use the system manager, including protection from login-session cleanup.
+  // Root-Aufträge laufen unter dem Systemmanager, unabhängig vom Aufräumen der Anmeldesitzung.
   Lines.Add(' $launchScript=@''');
   Lines.Add('set -eu');
   Lines.Add('cd -- JOB_PATH');
@@ -139,7 +139,7 @@
   Lines.Add('  } catch {');
   Lines.Add('   if($_.Exception.Message -notmatch ''^ssh_(exit_255|timeout|start)$''){throw}');
   Lines.Add('   $reconnecting=$true');
-  Lines.Add('   SetProgress ''SSH-Verbindung unterbrochen. Serverauftrag bleibt unabhängig. Neuer Verbindungsversuch in 5 Sekunden.''');
+  Lines.Add('   SetProgress ' + PsMsg('script.msg.sshJobRetry'));
   Lines.Add('  }');
   Lines.Add('  Start-Sleep -Seconds 5');
   Lines.Add(' }');

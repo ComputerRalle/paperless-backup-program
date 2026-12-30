@@ -1,7 +1,11 @@
 ﻿$ErrorActionPreference='Stop'
 $tokens=$null;$errors=$null
 $inc=Join-Path (Split-Path $PSScriptRoot -Parent) 'ServerMaintenanceJob.inc'
+# Use the language keys as texts instead of loading a language file.
+# Die Sprachschlüssel als Texte verwenden, statt eine Sprachdatei zu laden.
 $source=((Get-Content -LiteralPath $inc -Encoding UTF8 | ForEach-Object {
+ $_ -replace "' \+ PsMsg\('([^']+)'(?:, \[[^\]]*\])?\)( \+ '|\);$)", "''`$1''`$2" -replace "'' \+ '","''" -replace "([^'])''\);$","`$1''');"
+} | ForEach-Object {
  if($_ -match "^  Lines.Add\('(.*)'\);$"){$matches[1].Replace("''", "'")}
 }) -join "`n")+"`n"
 [System.Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$errors) | Out-Null

@@ -138918,6 +138918,23 @@ object MainformFrm: TMainformFrm
           Height = 18
           Caption = 'Einstellungen'
         end
+        object LanguageLbl: TLabel
+          Left = 477
+          Top = 99
+          Width = 59
+          Height = 18
+          Caption = 'Sprache'
+        end
+        object LanguageHintLbl: TLabel
+          Left = 33
+          Top = 124
+          Width = 491
+          Height = 18
+          Caption = 
+            'Einige Texte '#228'ndern sich erst nach einem Neustart des Prog' +
+            'ramms.'
+          Visible = False
+        end
         object Label19: TLabel
           Left = 33
           Top = 153
@@ -139077,6 +139094,15 @@ object MainformFrm: TMainformFrm
           Height = 18
           Caption = 'SSH-Key-Passphrase'
           Enabled = False
+        end
+        object LanguageCombo: TComboBox
+          Left = 565
+          Top = 96
+          Width = 250
+          Height = 26
+          Style = csDropDownList
+          TabOrder = 32
+          OnChange = LanguageComboChange
         end
         object InstallationModeRadioGroup: TRadioGroup
           Left = 33
@@ -139520,6 +139546,38 @@ object MainformFrm: TMainformFrm
         Cursor = crHandPoint
         Caption = 'Zu meinem Newsletter'
         OnClick = NewsletterLblClick
+      end
+      object AboutLbl: TLabel
+        Left = 467
+        Top = 254
+        Width = 167
+        Height = 18
+        Cursor = crHandPoint
+        Caption = #220'ber dieses Programm'
+        OnClick = AboutLblClick
+      end
+      object LocalizationHintLbl: TLabel
+        Left = 467
+        Top = 314
+        Width = 168
+        Height = 18
+        Caption = 'Mehrsprachige Version'
+      end
+      object LocalizationCreditLbl: TLabel
+        Left = 467
+        Top = 344
+        Width = 214
+        Height = 18
+        Caption = 'Hyeon Park, Jeongeon AI Tech'
+      end
+      object LocalizationWebLbl: TLabel
+        Left = 467
+        Top = 374
+        Width = 130
+        Height = 18
+        Cursor = crHandPoint
+        Caption = 'www.j-aitech.com'
+        OnClick = LocalizationWebLblClick
       end
       object Panel16: TPanel
         Left = 0

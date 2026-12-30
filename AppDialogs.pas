@@ -33,20 +33,24 @@ procedure CenterFormOnPrimaryMonitor(const Dialog: TForm);
 function CenteredFolderDialogExecute(const Dialog: TFileOpenDialog): Boolean;
 function CenteredSelectDirectory(const Caption: string; var Directory: string): Boolean;
 function CenteredSelectListItem(const Caption, Prompt: string; const Items: TArray<string>;
-  out ItemIndex: Integer): Boolean;
+  out ItemIndex: Integer; PreselectedIndex: Integer = 0): Boolean;
 procedure CenteredShowMessage(const Msg: string);
 function CenteredMessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint; NoFirst: Boolean = False): Integer;
 function CenteredMessageBox(const Text, Caption: string; Flags: Cardinal): Integer;
-function RequestPasswordDialog(const DialogCaption, Prompt: string; const ConfirmPassword: Boolean; out Password: string; const CancelButtonCaption: string = 'Abbrechen'): Integer;
+function RequestPasswordDialog(const DialogCaption, Prompt: string; const ConfirmPassword: Boolean; out Password: string; const CancelButtonCaption: string = ''): Integer;
 function RequestPasswordOrSkipDialog(const DialogCaption, Prompt, SkipButtonCaption: string; out Password: string): Integer;
 
 function RequestInstallationModeDialog: Integer;
 function RequestSshFingerprintDialog(const Endpoint, Fingerprints: string; AllowOnce: Boolean): Integer;
+// Show program name, version, author, localization credit and license.
+// Programmname, Version, Autor, Übersetzungsangabe und Lizenz anzeigen.
+procedure ShowAboutDialog(const VersionText: string);
 
 implementation
 
 uses
-  System.SysUtils, System.Types, Vcl.Controls, Vcl.StdCtrls;
+  System.SysUtils, System.Types, Vcl.Controls, Vcl.StdCtrls, Vcl.Graphics, Vcl.Themes,
+  Winapi.ShellAPI, AppConfig, AppLanguage;
 
 threadvar
   MessageBoxHook: HHOOK;
@@ -162,6 +166,32 @@ begin
   CenteredMessageDlg(Msg, mtInformation, [mbOK], 0);
 end;
 
+// Use the selected language for the title and buttons that the VCL creates.
+// Titel und Schaltflächen des VCL-Dialogs in der gewählten Sprache anzeigen.
+procedure TranslateMessageDialog(const Dialog: TForm; DlgType: TMsgDlgType);
+var
+  I: Integer;
+  Button: TButton;
+begin
+  case DlgType of
+    mtInformation: Dialog.Caption := Tr('dialog.title.information');
+    mtConfirmation: Dialog.Caption := Tr('dialog.title.confirmation');
+    mtWarning: Dialog.Caption := Tr('dialog.title.warning');
+    mtError: Dialog.Caption := Tr('dialog.title.error');
+  end;
+  for I := 0 to Dialog.ComponentCount - 1 do
+    if Dialog.Components[I] is TButton then
+    begin
+      Button := TButton(Dialog.Components[I]);
+      case Button.ModalResult of
+        mrYes: Button.Caption := Tr('common.yes');
+        mrNo: Button.Caption := Tr('common.no');
+        mrOk: Button.Caption := Tr('common.ok');
+        mrCancel: Button.Caption := Tr('common.cancel');
+      end;
+    end;
+end;
+
 // Einen zentrierten VCL-Meldungsdialog anzeigen und die gewählte Schaltfläche zurückgeben.
 function CenteredMessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint; NoFirst: Boolean): Integer;
 var
@@ -178,6 +208,7 @@ begin
   Dialog := CreateMessageDialog(Msg, DlgType, DialogButtons);
   try
     Dialog.HelpContext := HelpCtx;
+    TranslateMessageDialog(Dialog, DlgType);
     // Nur auf ausdrücklichen Wunsch: Nein links und als Standardauswahl.
     if NoFirst then
     begin
@@ -286,7 +317,7 @@ end;
 // Select a single list entry by index so callers can keep the original data separate.
 // Einen Eintrag per Index auswählen, damit der Aufrufer die Originaldaten getrennt halten kann.
 function CenteredSelectListItem(const Caption, Prompt: string; const Items: TArray<string>;
-  out ItemIndex: Integer): Boolean;
+  out ItemIndex: Integer; PreselectedIndex: Integer = 0): Boolean;
 var
   Dialog: TForm;
   PromptLbl: TLabel;
@@ -322,22 +353,22 @@ begin
     finally
       ItemList.Items.EndUpdate;
     end;
-    // Preserve the caller's order and preselect the first entry for keyboard navigation.
-    // Die vorgegebene Reihenfolge beibehalten und den ersten Eintrag für die Tastaturbedienung vorwählen.
-    ItemList.ItemIndex := 0;
+    // Preserve the caller's order and preselect an entry for keyboard navigation.
+    // Die vorgegebene Reihenfolge beibehalten und einen Eintrag für die Tastaturbedienung vorwählen.
+    ItemList.ItemIndex := PreselectedIndex;
     PromptLbl.FocusControl := ItemList;
 
     ContinueBtn := TButton.Create(Dialog);
     ContinueBtn.Parent := Dialog;
     ContinueBtn.SetBounds(188, 274, 104, 30);
-    ContinueBtn.Caption := 'Weiter';
+    ContinueBtn.Caption := Tr('common.continue');
     ContinueBtn.ModalResult := mrOk;
     ContinueBtn.Default := True;
 
     CancelBtn := TButton.Create(Dialog);
     CancelBtn.Parent := Dialog;
     CancelBtn.SetBounds(300, 274, 104, 30);
-    CancelBtn.Caption := 'Abbrechen';
+    CancelBtn.Caption := Tr('common.cancel');
     CancelBtn.ModalResult := mrCancel;
     CancelBtn.Cancel := True;
 
@@ -349,6 +380,19 @@ begin
   finally
     Dialog.Free;
   end;
+end;
+
+// Grow the wrapped prompt with its text, so no translation is cut off at the bottom.
+// Den umbrochenen Hinweistext mit seinem Inhalt wachsen lassen, damit keine Übersetzung unten abgeschnitten wird.
+procedure FitPromptHeight(const PromptLbl: TLabel; const MinHeight: Integer);
+var
+  PromptWidth: Integer;
+begin
+  PromptWidth := PromptLbl.Width;
+  PromptLbl.AutoSize := True;
+  PromptLbl.AutoSize := False;
+  PromptLbl.Width := PromptWidth;
+  if PromptLbl.Height < MinHeight then PromptLbl.Height := MinHeight;
 end;
 
 // Fragt ein maskiertes Passwort ab und prüft bei Bedarf die Wiederholung. Leere oder abweichende Angaben führen erneut zur Eingabe.
@@ -381,7 +425,7 @@ begin
       PromptLbl.AutoSize := False;
       PromptLbl.WordWrap := True;
       PromptLbl.Caption := Prompt;
-      PromptLbl.Height := 92;
+      FitPromptHeight(PromptLbl, 92);
 
       PromptTop := PromptLbl.Top + PromptLbl.Height + 12;
 
@@ -389,13 +433,13 @@ begin
       PasswordLbl.Parent := Dialog;
       PasswordLbl.Left := 16;
       PasswordLbl.Top := PromptTop;
-      PasswordLbl.Caption := 'Passwort:';
+      PasswordLbl.Caption := Tr('dialog.password');
 
       PasswordEdit := TEdit.Create(Dialog);
       PasswordEdit.Parent := Dialog;
-      PasswordEdit.Left := 160;
+      PasswordEdit.Left := 184;
       PasswordEdit.Top := PasswordLbl.Top - 3;
-      PasswordEdit.Width := Dialog.ClientWidth - 176;
+      PasswordEdit.Width := Dialog.ClientWidth - 200;
       PasswordEdit.PasswordChar := '*';
 
       if ConfirmPassword then
@@ -404,13 +448,13 @@ begin
         ConfirmLbl.Parent := Dialog;
         ConfirmLbl.Left := 16;
         ConfirmLbl.Top := PasswordLbl.Top + 36;
-        ConfirmLbl.Caption := 'Passwort wiederholen:';
+        ConfirmLbl.Caption := Tr('dialog.passwordRepeat');
 
         ConfirmEdit := TEdit.Create(Dialog);
         ConfirmEdit.Parent := Dialog;
-        ConfirmEdit.Left := 160;
+        ConfirmEdit.Left := 184;
         ConfirmEdit.Top := ConfirmLbl.Top - 3;
-        ConfirmEdit.Width := Dialog.ClientWidth - 176;
+        ConfirmEdit.Width := Dialog.ClientWidth - 200;
         ConfirmEdit.PasswordChar := '*';
         ButtonTop := ConfirmEdit.Top + 42;
       end
@@ -422,7 +466,7 @@ begin
 
       OkBtn := TButton.Create(Dialog);
       OkBtn.Parent := Dialog;
-      OkBtn.Caption := 'OK';
+      OkBtn.Caption := Tr('common.ok');
       OkBtn.ModalResult := mrOk;
       OkBtn.Default := True;
       OkBtn.Width := 100;
@@ -430,11 +474,14 @@ begin
 
       CancelBtn := TButton.Create(Dialog);
       CancelBtn.Parent := Dialog;
-      CancelBtn.Caption := CancelButtonCaption;
+      if CancelButtonCaption = '' then
+        CancelBtn.Caption := Tr('common.cancel')
+      else
+        CancelBtn.Caption := CancelButtonCaption;
       CancelBtn.ModalResult := mrIgnore;
       CancelBtn.Cancel := False;
-      if Length(CancelButtonCaption) > 16 then
-        CancelButtonWidth := 260
+      if CancelButtonCaption <> '' then
+        CancelButtonWidth := 320
       else
         CancelButtonWidth := 100;
       CancelBtn.Width := CancelButtonWidth;
@@ -451,7 +498,7 @@ begin
 
       if Trim(PasswordEdit.Text) = '' then
       begin
-        CenteredShowMessage('Bitte geben Sie ein Passwort ein.');
+        CenteredShowMessage(Tr('dialog.passwordEmpty'));
         Continue;
       end;
 
@@ -459,7 +506,7 @@ begin
       begin
         if PasswordEdit.Text <> ConfirmEdit.Text then
         begin
-          CenteredShowMessage('Die Passwörter stimmen nicht überein.');
+          CenteredShowMessage(Tr('dialog.passwordMismatch'));
           Continue;
         end;
       end;
@@ -501,13 +548,13 @@ begin
       PromptLbl.AutoSize := False;
       PromptLbl.WordWrap := True;
       PromptLbl.Caption := Prompt;
-      PromptLbl.Height := 92;
+      FitPromptHeight(PromptLbl, 92);
 
       PasswordLbl := TLabel.Create(Dialog);
       PasswordLbl.Parent := Dialog;
       PasswordLbl.Left := 16;
       PasswordLbl.Top := PromptLbl.Top + PromptLbl.Height + 12;
-      PasswordLbl.Caption := 'Passwort:';
+      PasswordLbl.Caption := Tr('dialog.password');
 
       PasswordEdit := TEdit.Create(Dialog);
       PasswordEdit.Parent := Dialog;
@@ -520,7 +567,7 @@ begin
 
       OkBtn := TButton.Create(Dialog);
       OkBtn.Parent := Dialog;
-      OkBtn.Caption := 'OK';
+      OkBtn.Caption := Tr('common.ok');
       OkBtn.ModalResult := mrOk;
       OkBtn.Default := True;
       OkBtn.Width := 90;
@@ -537,7 +584,7 @@ begin
 
       CancelBtn := TButton.Create(Dialog);
       CancelBtn.Parent := Dialog;
-      CancelBtn.Caption := 'Abbrechen';
+      CancelBtn.Caption := Tr('common.cancel');
       CancelBtn.ModalResult := mrCancel;
       CancelBtn.Cancel := True;
       CancelBtn.Width := 100;
@@ -553,7 +600,7 @@ begin
 
       if Trim(PasswordEdit.Text) = '' then
       begin
-        CenteredShowMessage('Bitte geben Sie ein Passwort ein.');
+        CenteredShowMessage(Tr('dialog.passwordEmpty'));
         Continue;
       end;
 
@@ -567,17 +614,98 @@ end;
 
 // Ask how to set up Paperless before running any local installation checks.
 // Vor den lokalen Installationsprüfungen fragen, wo Paperless eingerichtet werden soll.
+type
+  // Opens the URL stored in the clicked label's Hint.
+  // Öffnet die im Hint des angeklickten Labels hinterlegte Adresse.
+  TAboutLinkHandler = class
+  public
+    procedure LinkClick(Sender: TObject);
+  end;
+
+procedure TAboutLinkHandler.LinkClick(Sender: TObject);
+begin
+  if (Sender is TLabel) and (TLabel(Sender).Hint <> '') then
+    ShellExecute(0, 'open', PChar(TLabel(Sender).Hint), nil, nil, SW_SHOWNORMAL);
+end;
+
+procedure ShowAboutDialog(const VersionText: string);
+var
+  Dialog: TForm;
+  Handler: TAboutLinkHandler;
+  NextTop: Integer;
+  CloseBtn: TButton;
+
+  function AddLabel(const Text: string; Bold: Boolean = False; const Url: string = ''): TLabel;
+  begin
+    Result := TLabel.Create(Dialog);
+    Result.Parent := Dialog;
+    Result.AutoSize := False;
+    Result.WordWrap := True;
+    Result.SetBounds(24, NextTop, 432, 22);
+    Result.Caption := Text;
+    if Bold then Result.Font.Style := [fsBold];
+    if Url <> '' then
+    begin
+      // Same link look as the Help tab.
+      // Gleiche Linkdarstellung wie im Tab Hilfe.
+      Result.Hint := Url;
+      Result.Cursor := crHandPoint;
+      Result.StyleElements := Result.StyleElements - [seFont];
+      Result.Font.Color := clYellow;
+      Result.OnClick := Handler.LinkClick;
+    end;
+    Inc(NextTop, 26);
+  end;
+
+begin
+  Handler := TAboutLinkHandler.Create;
+  Dialog := TForm.Create(nil);
+  try
+    Dialog.BorderStyle := bsDialog;
+    Dialog.Caption := Tr('about.title');
+    Dialog.ClientWidth := 480;
+    if Assigned(Application.MainForm) then
+      Dialog.Font.Assign(Application.MainForm.Font);
+
+    NextTop := 20;
+    AddLabel(AppDisplayName, True);
+    AddLabel(TrFmt('about.version', [VersionText]));
+    Inc(NextTop, 10);
+    AddLabel(Tr('about.author'), True);
+    AddLabel(AboutAuthorName + ' (' + AboutAuthorCompany + ')');
+    AddLabel(ComputerRalleUrl, False, ComputerRalleUrl);
+    Inc(NextTop, 10);
+    AddLabel(Tr('about.localization'), True);
+    AddLabel(Tr('about.localizationCompany'));
+    Inc(NextTop, 10);
+    AddLabel(Tr('about.license'));
+
+    CloseBtn := TButton.Create(Dialog);
+    CloseBtn.Parent := Dialog;
+    CloseBtn.SetBounds(356, NextTop + 12, 100, 32);
+    CloseBtn.Caption := Tr('about.close');
+    CloseBtn.ModalResult := mrOk;
+    CloseBtn.Default := True;
+    CloseBtn.Cancel := True;
+    Dialog.ClientHeight := CloseBtn.Top + CloseBtn.Height + 16;
+    Dialog.ActiveControl := CloseBtn;
+    PrepareModalDialog(Dialog);
+    Dialog.ShowModal;
+  finally
+    Dialog.Free;
+    Handler.Free;
+  end;
+end;
+
 function RequestInstallationModeDialog: Integer;
 var
   Dialog: TForm;
 begin
   Dialog := CreateMessageDialog(
-    'Wo möchten Sie Paperless einrichten?' + sLineBreak + sLineBreak +
-    'Lokal: Paperless auf diesem PC mit Docker Desktop installieren.' + sLineBreak +
-    'Server: Paperless auf einem Server installieren.',
-    mtConfirmation, [mbYes, mbNo], mbYes, ['Lokal', 'Server']);
+    Tr('dialog.installMode.prompt'),
+    mtConfirmation, [mbYes, mbNo], mbYes, [Tr('dialog.installMode.local'), Tr('dialog.installMode.server')]);
   try
-    Dialog.Caption := 'Paperless einrichten';
+    Dialog.Caption := Tr('dialog.installMode.title');
     PrepareModalDialog(Dialog);
     Result := Dialog.ShowModal;
   finally
@@ -597,7 +725,7 @@ begin
   Dialog := TForm.Create(nil);
   try
     Dialog.BorderStyle := bsDialog;
-    Dialog.Caption := 'SSH-Fingerabdruck bestätigen';
+    Dialog.Caption := Tr('dialog.fingerprint.title');
     Dialog.ClientWidth := 680;
     Dialog.ClientHeight := 286;
     if Assigned(Application.MainForm) then
@@ -608,10 +736,7 @@ begin
     Prompt.AutoSize := False;
     Prompt.WordWrap := True;
     Prompt.SetBounds(16, 16, 648, 108);
-    Prompt.Caption := 'Server ' + Endpoint + sLineBreak + sLineBreak +
-      'Vergleichen Sie die angezeigten SSH-Fingerabdrücke mit denen auf Ihrem Server. ' +
-      'Bestätigen Sie nur, wenn sie übereinstimmen.' + sLineBreak +
-      'Das Programm speichert neue Schlüssel erst nach erfolgreicher SSH-Anmeldung.';
+    Prompt.Caption := TrFmt('dialog.fingerprint.prompt', [Endpoint]);
 
     FingerprintMemo := TMemo.Create(Dialog);
     FingerprintMemo.Parent := Dialog;
@@ -624,7 +749,7 @@ begin
     ConfirmBtn := TButton.Create(Dialog);
     ConfirmBtn.Parent := Dialog;
     ConfirmBtn.SetBounds(140, 236, 196, 32);
-    ConfirmBtn.Caption := 'Bestätigen und speichern';
+    ConfirmBtn.Caption := Tr('dialog.fingerprint.confirm');
     ConfirmBtn.ModalResult := mrYes;
 
     if AllowOnce then
@@ -632,7 +757,7 @@ begin
       OnceBtn := TButton.Create(Dialog);
       OnceBtn.Parent := Dialog;
       OnceBtn.SetBounds(344, 236, 196, 32);
-      OnceBtn.Caption := 'Nur diesmal bestätigen';
+      OnceBtn.Caption := Tr('dialog.fingerprint.once');
       OnceBtn.ModalResult := mrNo;
     end
     else
@@ -641,7 +766,7 @@ begin
     CancelBtn := TButton.Create(Dialog);
     CancelBtn.Parent := Dialog;
     CancelBtn.SetBounds(548, 236, 116, 32);
-    CancelBtn.Caption := 'Abbrechen';
+    CancelBtn.Caption := Tr('common.cancel');
     CancelBtn.ModalResult := mrCancel;
     CancelBtn.Cancel := True;
     CancelBtn.Default := True;

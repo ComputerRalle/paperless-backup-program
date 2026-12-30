@@ -10,7 +10,7 @@ begin
   try
     Lines.Add('set -eu');
     Lines.Add('umask 077');
-    Lines.Add('stage=''Docker-Verbindung prüfen''');
+    Lines.Add('stage=' + ShMsg('script.msg.checkDocker'));
     Lines.Add('build_dir=');
     Lines.Add('finish_launch() {');
     Lines.Add('  rc=$?');
@@ -19,7 +19,7 @@ begin
     Lines.Add('    rm -f -- "$build_dir/Dockerfile" "$build_dir/worker.sh" "$build_dir/restore_files.py"');
     Lines.Add('    rmdir -- "$build_dir" || :');
     Lines.Add('  fi');
-    Lines.Add('  if [ "$rc" -ne 0 ]; then printf ''ERROR: %s (Exitcode %s).\n'' "$stage" "$rc"; fi');
+    Lines.Add('  if [ "$rc" -ne 0 ]; then printf ''ERROR: %s\n'' ' + ShMsg('script.msg.exitCodeDot', ['$stage', '$rc']) + '; fi');
     Lines.Add('  exit 0');
     Lines.Add('}');
     Lines.Add('trap finish_launch EXIT');
@@ -32,7 +32,7 @@ begin
     Lines.Add('profile=$(printf ''%s\n%s\n'' "$compose" "$project" | sha256sum)');
     Lines.Add('profile=${profile%% *}');
     Lines.Add('');
-    Lines.Add('stage=''Gespeicherten Backupordner und Auswahl prüfen''');
+    Lines.Add('stage=' + ShMsg('script.msg.checkSelection'));
     Lines.Add('target=$(realpath -e -- "$target")');
     Lines.Add('[ "$target" != / ] && [ -d "$target" ]');
     Lines.Add('stamp=${selected##*/}');
@@ -51,7 +51,7 @@ begin
     Lines.Add('');
     // Reattach to an active worker only when its Compose profile and selected backup match.
     // Einen laufenden Worker nur bei übereinstimmendem Compose-Profil und ausgewähltem Backup wiederverwenden.
-    Lines.Add('stage=''Vorhandene Wiederherstellung prüfen''');
+    Lines.Add('stage=' + ShMsg('script.msg.checkExistingRestore'));
     Lines.Add('old=$(docker ps -aq --no-trunc --filter "name=^/$job$" 2>/dev/null)');
     Lines.Add('inspect_restore() {');
     Lines.Add('  docker inspect --format ''{{index .Config.Labels "de.computerralle.paperless.restore"}}:{{index .Config.Labels "de.computerralle.paperless.restore.profile"}}:{{index .Config.Labels "de.computerralle.paperless.restore.selection"}}:{{.State.Status}}'' "$1" 2>/dev/null');
@@ -62,7 +62,7 @@ begin
     Lines.Add('    pg18:*:running|pg18:*:restarting|pg18:*:paused)');
     Lines.Add('      case "$previous" in');
     Lines.Add('        "pg18:$profile:$selection_hash:"*) printf ''OK: %s\n'' "$old"; exit 0;;');
-    Lines.Add('        *) stage=''Eine andere Server-Wiederherstellung läuft bereits''; exit 1;;');
+    Lines.Add('        *) stage=' + ShMsg('script.msg.otherRestoreRunning') + '; exit 1;;');
     Lines.Add('      esac');
     Lines.Add('      ;;');
     Lines.Add('    pg18:*:exited|pg18:*:created|pg18:*:dead) ;;');
@@ -70,7 +70,7 @@ begin
     Lines.Add('  esac');
     Lines.Add('fi');
     Lines.Add('');
-    Lines.Add('stage=''Compose-Dienste und PostgreSQL 18 ermitteln''');
+    Lines.Add('stage=' + ShMsg('script.msg.findServices'));
     Lines.Add('compose=$(realpath -e -- "$compose")');
     Lines.Add('compose_dir=${compose%/*}');
     Lines.Add('[ -f "$compose" ] && [ -r "$compose" ] && [ -n "$compose_dir" ]');
@@ -87,7 +87,7 @@ begin
     Lines.Add('version=$(docker exec "$db" postgres --version 2>/dev/null)');
     Lines.Add('case "$version" in ''postgres (PostgreSQL) 18.''*) ;; *) exit 1;; esac');
     Lines.Add('');
-    Lines.Add('stage=''Schreibbare Docker-Mounts für data, media und export ermitteln''');
+    Lines.Add('stage=' + ShMsg('script.msg.findMounts'));
     Lines.Add('mount_source() {');
     Lines.Add('  path=$(docker inspect --format "{{range .Mounts}}{{if and .RW (eq .Destination \"$2\")}}{{println .Source}}{{end}}{{end}}" "$1" 2>/dev/null) || return 1');
     Lines.Add('  case "$path" in /*) ;; *) return 1;; esac');
@@ -113,14 +113,14 @@ begin
     Lines.Add('  case "$source" in');
     Lines.Add('    /mnt/*)');
     Lines.Add('      source_mount=$(findmnt -n -o TARGET --target "$source")');
-    Lines.Add('      case "$source_mount" in /mnt|/mnt/*) ;; *) stage=''Mount unter /mnt ist nicht eingehaengt''; exit 1;; esac');
+    Lines.Add('      case "$source_mount" in /mnt|/mnt/*) ;; *) stage=' + ShMsg('script.msg.mountMissing') + '; exit 1;; esac');
     Lines.Add('      ;;');
     Lines.Add('  esac');
     Lines.Add('done');
     Lines.Add('disjoint "$data" "$media" && disjoint "$data" "$export_dir" && disjoint "$media" "$export_dir" &&');
     Lines.Add('  disjoint "$data" "$dbdata" && disjoint "$media" "$dbdata" && disjoint "$export_dir" "$dbdata"');
     Lines.Add('');
-    Lines.Add('stage=''Docker-Image für die Wiederherstellung bereitstellen''');
+    Lines.Add('stage=' + ShMsg('script.msg.prepareRestoreImage'));
     Lines.Add('build_dir=$(mktemp -d)');
     Lines.Add('cat > "$build_dir/Dockerfile" <<''PAPERLESS_DOCKERFILE''');
     Lines.Add('FROM docker:cli');
@@ -142,7 +142,7 @@ begin
     Lines.Add('run=$7');
     Lines.Add('prefix=$8');
     Lines.Add('backup="/backup/$stamp"');
-    Lines.Add('stage=''Wiederherstellung vorbereiten''');
+    Lines.Add('stage=' + ShMsg('script.msg.prepareRestore'));
     Lines.Add('changed=0');
     Lines.Add('finished=0');
     Lines.Add('stopped_here=0');
@@ -176,7 +176,7 @@ begin
     Lines.Add('  compose_cmd stop -t 90 paperless >/dev/null 2>&1 || return 1');
     Lines.Add('  if [ "$db_changed" -eq 1 ]; then');
     Lines.Add('    if [ "$rollback_db_supported" -ne 1 ]; then');
-    Lines.Add('      printf "%s\n" "Datenbank enthält zusätzliche Schemas. Eine automatische Rücksicherung wurde nicht durchgeführt."');
+    Lines.Add('      printf "%s\n" ' + ShMsg('script.msg.extraSchemas'));
     Lines.Add('      return 1');
     Lines.Add('    fi');
     Lines.Add('    docker exec -i --user postgres "$db" pg_restore --file=- <"$recovery/database.original.dump" >"$recovery/rollback.sql" 2>/dev/null || return 1');
@@ -211,32 +211,33 @@ begin
     Lines.Add('  rm -f -- "$key_file" /restore/restore.sql || :');
     Lines.Add('  if [ -n "$candidate" ]; then rm -f -- "$candidate" || :; fi');
     Lines.Add('  if [ "$rc" -ne 0 ]; then');
-    Lines.Add('    printf ''FEHLER: %s.\n'' "$stage"');
+    Lines.Add('    printf ''%s\n'' ' + ShMsg('script.msg.prefix.error', ['$stage.']));
     Lines.Add('    if [ "$changed" -eq 1 ] && [ "$finished" -eq 0 ]; then');
     Lines.Add('      if rollback_restore; then');
     Lines.Add('        changed=0');
-    Lines.Add('        printf "%s\n" "Der vorherige Stand wurde wiederhergestellt."');
+    Lines.Add('        printf "%s\n" ' + ShMsg('script.msg.previousRestored'));
     Lines.Add('      else');
     Lines.Add('        compose_cmd stop -t 90 paperless >/dev/null 2>&1 ||');
-    Lines.Add('          printf "%s\n" "Paperless konnte nach dem Fehler nicht sicher gestoppt werden."');
-    Lines.Add('        printf ''Rücksicherung unvollständig. Datenbank und Compose liegen in %s. Datei-Arbeitsordner: .paperless-restore-%s.\n'' "$recovery" "$run"');
+    Lines.Add('          printf "%s\n" ' + ShMsg('script.msg.notStoppedSafely'));
+    Lines.Add('        printf ''%s\n'' ' + ShMsg('script.msg.rollbackIncomplete', ['$recovery', '$run']));
     Lines.Add('      fi');
     Lines.Add('    elif [ "$stopped_here" -eq 1 ]; then');
     Lines.Add('      if ! docker start "$web" >/dev/null 2>&1 || ! wait_paperless "$web"; then');
-    Lines.Add('        printf "%s\n" "Paperless antwortet nach dem Abbruch nicht."');
+    Lines.Add('        printf "%s\n" ' + ShMsg('script.msg.noAnswerAfterAbort'));
     Lines.Add('      fi');
     Lines.Add('    fi');
     Lines.Add('  fi');
     Lines.Add('  if [ "$changed" -eq 0 ] || [ "$finished" -eq 1 ]; then');
     Lines.Add('    for role in data media export; do');
     Lines.Add('      if ! python3 /restore/restore_files.py clean "/target-$role" "$run" >/dev/null 2>&1; then');
-    Lines.Add('        printf ''Hinweis: Arbeitsordner .paperless-restore-%s für %s konnte nicht entfernt werden.\n'' "$run" "$role"');
+    Lines.Add('        printf ''%s\n'' ' + ShMsg('script.msg.workDirLeft', ['$run', '$role']));
     Lines.Add('      fi');
     Lines.Add('    done');
-    Lines.Add('    clean_recovery || printf ''Hinweis: Rücksicherungsdateien liegen noch in %s.\n'' "$recovery"');
+    Lines.Add('    clean_recovery || printf ''%s\n'' ' + ShMsg('script.msg.rollbackFilesLeft', ['$recovery']));
     Lines.Add('  fi');
     Lines.Add('  if [ "$rc" -eq 0 ] && [ "$finished" -eq 1 ]; then');
-    Lines.Add('    printf ''Wiederherstellung abgeschlossen: %s\n'' "$selected"');
+    Lines.Add('    printf ''%s\n'' ' + ShMsg('script.msg.restoreDone', ['$selected']));
+    Lines.Add('    printf ''' + ServerRestoreCompleteMarker + '%s\n'' "$selected"');
     Lines.Add('  fi');
     Lines.Add('  exit "$rc"');
     Lines.Add('}');
@@ -255,20 +256,20 @@ begin
     Lines.Add('  else docker compose -f "$config" "$@"; fi');
     Lines.Add('}');
     Lines.Add('');
-    Lines.Add('# Hold the same daemon-side lock as the backup worker throughout this operation.');
-    Lines.Add('# Dieselbe Docker-Sperre wie der Backupcontainer bis zum Ende des Vorgangs halten.');
-    Lines.Add('progress ''Andere Server-Sicherung oder Wiederherstellung prüfen''');
+    // Hold the same daemon-side lock as the backup worker throughout this operation.
+    // Dieselbe Docker-Sperre wie der Backupcontainer bis zum Ende des Vorgangs halten.
+    Lines.Add('progress ' + ShMsg('script.msg.checkOtherJobs'));
     Lines.Add('exec 9>>/operation-lock/job.lock');
-    Lines.Add('if ! flock -n 9; then printf ''%s\n'' ''FEHLER: Eine Server-Sicherung oder Wiederherstellung läuft bereits.''; exit 1; fi');
+    Lines.Add('if ! flock -n 9; then printf ''%s\n'' ' + ShText(TrFmt('script.msg.prefix.error', [Tr('script.msg.serverJobRunning')])) + '; exit 1; fi');
     Lines.Add('old_backup=$(docker ps -q --no-trunc --filter ''name=^/paperless-pg18-backup-job$'')');
     Lines.Add('if [ -n "$old_backup" ]; then');
     Lines.Add('  lock_version=$(docker inspect --format ''{{index .Config.Labels "de.computerralle.paperless.maintenance"}}'' "$old_backup")');
-    Lines.Add('  [ "$lock_version" = flock-v1 ] || { printf ''%s\n'' ''FEHLER: Eine Sicherung ohne gemeinsame Sperre läuft bereits.''; exit 1; }');
+    Lines.Add('  [ "$lock_version" = flock-v1 ] || { printf ''%s\n'' ' + ShText(TrFmt('script.msg.prefix.error', [Tr('script.msg.unlockedBackup')])) + '; exit 1; }');
     Lines.Add('fi');
     Lines.Add('trap fail_or_cleanup EXIT');
     Lines.Add('trap ''exit 1'' HUP INT TERM');
     Lines.Add('');
-    Lines.Add('progress ''Compose-Konfiguration und Docker-Dienste prüfen''');
+    Lines.Add('progress ' + ShMsg('script.msg.checkComposeServices'));
     Lines.Add('cd -- "${compose%/*}"');
     Lines.Add('compose_cmd config --quiet >/dev/null 2>&1');
     Lines.Add('[ "$(compose_cmd ps -a -q paperless 2>/dev/null)" = "$web" ]');
@@ -282,27 +283,27 @@ begin
     Lines.Add('  [ -f "$backup/$file" ] && [ -s "$backup/$file" ] && [ ! -L "$backup/$file" ] || exit 1');
     Lines.Add('done');
     Lines.Add('');
-    Lines.Add('# Keep the backup key on the server and validate the candidate before stopping Paperless.');
-    Lines.Add('# Backup-Schlüssel auf dem Server halten und die Compose-Kopie vor dem Stopp prüfen.');
-    Lines.Add('progress ''Paperless-Schlüssel aus dem Backup lesen''');
+    // Keep the backup key on the server and validate the candidate before stopping Paperless.
+    // Backup-Schlüssel auf dem Server halten und die Compose-Kopie vor dem Stopp prüfen.
+    Lines.Add('progress ' + ShMsg('script.msg.readKey'));
     Lines.Add('key_source=$(python3 /restore/restore_files.py key-read "$backup/paperless_secret_key.txt" "$key_file" 2>/dev/null)');
-    Lines.Add('progress "Serverkonfiguration mit Paperless-Schlüssel vorbereiten ($key_source)"');
+    Lines.Add('progress ' + ShMsg('script.msg.prepareKey', ['$key_source']));
     Lines.Add('compose_hash=$(sha256sum < "$compose")');
     Lines.Add('candidate=$(mktemp "${compose%/*}/.paperless-restore-$run.XXXXXX")');
     Lines.Add('python3 /restore/restore_files.py key-prepare "$key_file" "$compose" "$candidate" "$project" "$web" >/dev/null 2>&1');
     Lines.Add('');
     // Check the SQL dump and extract the three archives into staging directories before stopping Paperless.
     // SQL-Dump prüfen und die drei Archive in Arbeitsordner entpacken, bevor Paperless gestoppt wird.
-    Lines.Add('progress ''PostgreSQL-Dump und Speicherplatz prüfen''');
+    Lines.Add('progress ' + ShMsg('script.msg.checkDumpSpace'));
     Lines.Add('dump="$backup/${prefix}-db-1_backup.sql"');
     Lines.Add('python3 /restore/restore_files.py dump "$dump" /restore/restore.sql /dbspace');
     Lines.Add('for role in data media export; do');
-    Lines.Add('  progress "Archiv $role prüfen und im Ziel-Mount vorbereiten"');
+    Lines.Add('  progress ' + ShMsg('script.msg.stageArchive', ['$role']));
     Lines.Add('  filesystem=$(findmnt -n -o FSTYPE --target "/target-$role")');
     Lines.Add('  python3 /restore/restore_files.py stage "$backup/${prefix}_$role.tar.gz" "/target-$role" "$run" "$filesystem" "$role"');
     Lines.Add('done');
     Lines.Add('');
-    Lines.Add('progress ''Paperless für die Wiederherstellung stoppen''');
+    Lines.Add('progress ' + ShMsg('script.msg.stopForRestore'));
     Lines.Add('[ "$(sha256sum < "$compose")" = "$compose_hash" ]');
     Lines.Add('[ "$(docker inspect --format ''{{.State.Status}}'' "$web" 2>/dev/null)" = "$web_state" ]');
     Lines.Add('if [ "$web_state" = running ]; then');
@@ -312,7 +313,7 @@ begin
     Lines.Add('  case "$stopped" in false:137) exit 1;; false:*) ;; *) exit 1;; esac');
     Lines.Add('fi');
     Lines.Add('');
-    Lines.Add('progress ''Rücksicherung des bisherigen Datenbankstands und der Compose-Datei vorbereiten''');
+    Lines.Add('progress ' + ShMsg('script.msg.prepareRollback'));
     Lines.Add('recovery=$(mktemp -d "${compose%/*}/.paperless-recovery-$run.XXXXXX")');
     Lines.Add('cp -p -- "$compose" "$recovery/compose.original"');
     Lines.Add('[ "$(sha256sum <"$recovery/compose.original")" = "$compose_hash" ]');
@@ -321,16 +322,16 @@ begin
     Lines.Add('extra_schemas=$(db_psql -At -c "SELECT count(*) FROM pg_namespace WHERE nspname NOT IN (''public'',''information_schema'') AND left(nspname, 3) <> ''pg_''" </dev/null 2>/dev/null)');
     Lines.Add('if [ "$extra_schemas" = 0 ]; then rollback_db_supported=1; fi');
     Lines.Add('');
-    Lines.Add('# Retain the old files until the new installation answers or the rollback succeeds.');
-    Lines.Add('# Alte Dateien behalten, bis Paperless antwortet oder die Rücksicherung abgeschlossen ist.');
+    // Retain the old files until the new installation answers or the rollback succeeds.
+    // Alte Dateien behalten, bis Paperless antwortet oder die Rücksicherung abgeschlossen ist.
     Lines.Add('changed=1');
     Lines.Add('for role in data media export; do');
-    Lines.Add('  progress "Volume $role wiederherstellen"');
+    Lines.Add('  progress ' + ShMsg('script.msg.restoreVolume', ['$role']));
     Lines.Add('  python3 /restore/restore_files.py replace "/target-$role" "$run" >/dev/null 2>&1');
     Lines.Add('done');
     // Apply the schema reset and the checked SQL dump in the same psql transaction.
     // Das Schema zurücksetzen und den geprüften SQL-Dump in derselben psql-Transaktion einspielen.
-    Lines.Add('progress ''PostgreSQL-Dump in einer Transaktion einspielen''');
+    Lines.Add('progress ' + ShMsg('script.msg.importDump'));
     Lines.Add('db_changed=1');
     Lines.Add('if db_psql -q -1 -c ''DROP SCHEMA public CASCADE; CREATE SCHEMA public;'' -f - < /restore/restore.sql >/dev/null 2>"$recovery/sql.error"; then');
     Lines.Add('  :');
@@ -346,22 +347,22 @@ begin
     Lines.Add('rm -f -- "$recovery/sql.error"');
     Lines.Add('rm -f -- /restore/restore.sql');
     Lines.Add('');
-    Lines.Add('progress ''Django-Migrationsstand prüfen''');
+    Lines.Add('progress ' + ShMsg('script.msg.checkMigration'));
     Lines.Add('migration_query="SELECT CASE WHEN EXISTS (SELECT 1 FROM django_migrations WHERE app=''documents'' AND name IN (''1075_workflowaction_order'',''0001_squashed'',''0002_squashed'')) THEN ''ready'' WHEN EXISTS (SELECT 1 FROM django_migrations WHERE app=''documents'') THEN ''legacy'' ELSE ''unknown'' END;"');
     Lines.Add('state=$(db_psql -At -c "$migration_query" </dev/null 2>/dev/null)');
     Lines.Add('if [ "$state" = legacy ]; then');
-    Lines.Add('  progress ''Zwischenmigration mit Paperless 2.20.15 ausführen''');
+    Lines.Add('  progress ' + ShMsg('script.msg.runLegacyMigration'));
     Lines.Add('  printf ''%s\n'' ''services:'' ''  paperless:'' ''    image: ghcr.io/paperless-ngx/paperless-ngx:2.20.15'' > /restore/legacy.yml');
     Lines.Add('  compose_restore -f /restore/legacy.yml pull paperless >/dev/null 2>&1');
     Lines.Add('  compose_restore -f /restore/legacy.yml run --rm --no-deps -T --entrypoint python3 paperless /usr/src/paperless/src/manage.py migrate --noinput >/dev/null 2>&1');
     Lines.Add('  state=$(db_psql -At -c "$migration_query" </dev/null 2>/dev/null)');
     Lines.Add('fi');
     Lines.Add('[ "$state" = ready ]');
-    Lines.Add('progress ''Migration auf die konfigurierte Paperless-Zielversion ausführen''');
+    Lines.Add('progress ' + ShMsg('script.msg.runMigration'));
     Lines.Add('compose_restore run --rm --no-deps -T --entrypoint python3 paperless /usr/src/paperless/src/manage.py migrate --noinput >/dev/null 2>&1');
     // Publish the checked Compose file after migration, then verify the key before starting Paperless.
     // Die geprüfte Compose-Datei nach der Migration übernehmen und den Schlüssel vor dem Paperless-Start prüfen.
-    Lines.Add('progress ''Paperless-Schlüssel in der Serverkonfiguration speichern''');
+    Lines.Add('progress ' + ShMsg('script.msg.storeKey'));
     Lines.Add('[ "$(sha256sum < "$compose")" = "$compose_hash" ]');
     Lines.Add('if [ -s "$candidate" ]; then');
     Lines.Add('  published_hash=$(sha256sum <"$candidate")');
@@ -372,15 +373,15 @@ begin
     Lines.Add('  recreating=1');
     Lines.Add('fi');
     Lines.Add('if [ "$recreating" -eq 1 ]; then');
-    Lines.Add('  progress ''Paperless-Container mit dem wiederhergestellten Schlüssel erzeugen''');
+    Lines.Add('  progress ' + ShMsg('script.msg.createWithKey'));
     Lines.Add('  compose_cmd up --no-start --no-deps --pull never --force-recreate paperless >/dev/null 2>&1');
     Lines.Add('  web=$(compose_cmd ps -a -q paperless 2>/dev/null)');
     Lines.Add('  [ -n "$web" ]');
     Lines.Add('fi');
-    Lines.Add('progress ''Paperless-Schlüssel im Container prüfen und Paperless starten''');
+    Lines.Add('progress ' + ShMsg('script.msg.verifyKeyStart'));
     Lines.Add('python3 /restore/restore_files.py key-verify "$key_file" "$web" >/dev/null 2>&1');
     Lines.Add('docker start "$web" >/dev/null 2>&1');
-    Lines.Add('progress ''Auf eine HTTP-Antwort von Paperless warten''');
+    Lines.Add('progress ' + ShMsg('script.msg.waitHttp'));
     Lines.Add('wait_paperless "$web"');
     Lines.Add('finished=1');
     Lines.Add('PAPERLESS_RESTORE_WORKER');
@@ -490,7 +491,7 @@ begin
     Lines.Add('    if "$" not in key and current.get(KEY_NAME) == key and not current.get(KEY_FILE_NAME):');
     Lines.Add('        return');
     Lines.Add('');
-    Lines.Add('    # yq updates the source YAML without rendering interpolated settings or env files.');
+    // yq updates the source YAML without rendering interpolated settings or env files.
     Lines.Add('    environment = ".services.paperless.environment"');
     Lines.Add('    tag = private_command(["yq", "-r", environment + " | tag", compose]).decode().strip()');
     Lines.Add('    escaped = key.replace("$", "$$")');
@@ -511,7 +512,7 @@ begin
     Lines.Add('    updated = private_command(["yq", expression, compose], env={**os.environ, "PAPERLESS_RESTORE_KEY": value})');
     Lines.Add('    Path(candidate).write_bytes(updated)');
     Lines.Add('');
-    Lines.Add('    # Compare complete Compose models. Some versions re-escape literal dollars in config output.');
+    // Compare complete Compose models. Some versions re-escape literal dollars in config output.
     Lines.Add('    rendered = compose_model(candidate, project)');
     Lines.Add('    selected = rendered["services"]["paperless"].get("environment", {})');
     Lines.Add('    if selected.get(KEY_NAME) not in (key, escaped) or selected.get(KEY_FILE_NAME):');
@@ -592,9 +593,9 @@ begin
     Lines.Add('                self.comment_depth = 1');
     Lines.Add('                continue');
     Lines.Add('            if token == "\\":');
-    Lines.Add('                raise DumpPreflightError(f"Unerwarteter psql-Befehl in Zeile {line_number}.")');
+    Lines.Add('                raise DumpPreflightError(' + PyMsg('script.msg.sqlPsqlCommand', ['line_number']) + ')');
     Lines.Add('            if self.statement_start and token.upper() in DUMP_CONTROL_COMMANDS:');
-    Lines.Add('                raise DumpPreflightError(f"Unerwarteter SQL-Steuerbefehl in Zeile {line_number}.")');
+    Lines.Add('                raise DumpPreflightError(' + PyMsg('script.msg.sqlControl', ['line_number']) + ')');
     Lines.Add('            self.statement_start = token == ";"');
     Lines.Add('            if token in ("''", ''"'', "e''", "E''"):');
     Lines.Add('                self.quote = token.upper()');
@@ -607,21 +608,21 @@ begin
     Lines.Add('    if free < required:');
     Lines.Add('        mib = 1024**2');
     Lines.Add('        raise DumpPreflightError(');
-    Lines.Add('            f"Zu wenig Platz {location}. Frei: {free / mib:.1f} MiB. Benötigt: {required / mib:.1f} MiB."');
+    Lines.Add('            ' + PyMsg('script.msg.sqlNoSpace', ['location', 'f"{free / mib:.1f}"', 'f"{required / mib:.1f}"']));
     Lines.Add('        )');
     Lines.Add('');
     Lines.Add('');
     Lines.Add('def prepare_dump(source, destination, db_mount):');
     Lines.Add('    with private_input(source) as raw:');
     Lines.Add('        size = os.fstat(raw.fileno()).st_size');
-    Lines.Add('        require_dump_space(db_mount, 3 * size + 256 * 1024**2, "auf dem PostgreSQL-Datentraeger")');
-    Lines.Add('        require_dump_space(Path(destination).parent, size + 16 * 1024**2, "für die temporäre SQL-Datei")');
+    Lines.Add('        require_dump_space(db_mount, 3 * size + 256 * 1024**2, ' + PyMsg('script.msg.sqlOnPostgres') + ')');
+    Lines.Add('        require_dump_space(Path(destination).parent, size + 16 * 1024**2, ' + PyMsg('script.msg.sqlForTemp') + ')');
     Lines.Add('        sql = DumpSqlScanner()');
     Lines.Add('        copied = False');
     Lines.Add('        copy_count = 0');
     Lines.Add('        ended = False');
-    Lines.Add('        # Use our own restriction key. Dump-supplied framing is replaced below.');
-    Lines.Add('        # Eigenen Sperrschlüssel verwenden und die psql-Klammer des Dumps ersetzen.');
+    // Use our own restriction key. Dump-supplied framing is replaced below.
+    // Eigenen Sperrschlüssel verwenden und die psql-Klammer des Dumps ersetzen.
     Lines.Add('        restriction = secrets.token_hex(32)');
     Lines.Add('        with io.TextIOWrapper(raw, encoding="utf-8-sig") as dump, open(destination, "x", encoding="utf-8", newline="\n") as out:');
     Lines.Add('            out.write(f"\\restrict {restriction}\n")');
@@ -640,7 +641,7 @@ begin
     Lines.Add('                    sql.scan(text, number)');
     Lines.Add('                out.write(line)');
     Lines.Add('            if copied or not copy_count or not ended or not sql.ready:');
-    Lines.Add('                raise DumpPreflightError("Der PostgreSQL-Textdump ist unvollständig.")');
+    Lines.Add('                raise DumpPreflightError(' + PyMsg('script.msg.textDumpIncomplete') + ')');
     Lines.Add('            out.write(f"\n\\unrestrict {restriction}\n")');
     Lines.Add('');
     Lines.Add('');
@@ -648,13 +649,13 @@ begin
     Lines.Add('    try:');
     Lines.Add('        prepare_dump(source, destination, db_mount)');
     Lines.Add('    except DumpPreflightError as error:');
-    Lines.Add('        print(f"SQL-Vorprüfung: {error}", file=sys.stderr)');
+    Lines.Add('        print(' + PyMsg('script.msg.sqlCheck', ['error']) + ', file=sys.stderr)');
     Lines.Add('    except UnicodeError:');
-    Lines.Add('        print("SQL-Vorprüfung: Der Dump ist kein gültiger UTF-8-Text.", file=sys.stderr)');
+    Lines.Add('        print(' + PyMsg('script.msg.sqlCheck', [PyMsg('script.msg.dumpNotUtf8')]) + ', file=sys.stderr)');
     Lines.Add('    except OSError as error:');
-    Lines.Add('        print(f"SQL-Vorprüfung: Datei- oder Speicherzugriff fehlgeschlagen (Systemfehler {error.errno}).", file=sys.stderr)');
+    Lines.Add('        print(' + PyMsg('script.msg.sqlCheck', [PyMsg('script.msg.fileAccess', ['error.errno'])]) + ', file=sys.stderr)');
     Lines.Add('    except ValueError:');
-    Lines.Add('        print("SQL-Vorprüfung: Es wird eine lesbare PostgreSQL-Dumpdatei erwartet.", file=sys.stderr)');
+    Lines.Add('        print(' + PyMsg('script.msg.sqlCheck', [PyMsg('script.msg.dumpNotReadable')]) + ', file=sys.stderr)');
     Lines.Add('    else:');
     Lines.Add('        return');
     Lines.Add('    sys.exit(1)');
@@ -723,7 +724,7 @@ begin
     Lines.Add('                        staged_bytes += len(block)');
     Lines.Add('                        now = time.monotonic()');
     Lines.Add('                        if now >= next_progress:');
-    Lines.Add('                            print(f"Archiv {role}: {staged_bytes // 1024**2} MiB vorbereitet", flush=True)');
+    Lines.Add('                            print(' + PyMsg('script.msg.archivePrepared', ['role', 'staged_bytes // 1024**2']) + ', flush=True)');
     Lines.Add('                            next_progress = now + 8');
     Lines.Add('                apply_metadata(location, member)');
     Lines.Add('            else:');
@@ -736,18 +737,19 @@ begin
     Lines.Add('    try:');
     Lines.Add('        stage_archive(archive_path, target, run, filesystem, role)');
     Lines.Add('    except (tarfile.TarError, EOFError):');
-    Lines.Add('        print(f"Archiv {role}: beschädigtes oder unlesbares TAR-Archiv.", file=sys.stderr)');
+    Lines.Add('        print(' + PyMsg('script.msg.archiveDetail', ['role', PyMsg('script.msg.archiveDamaged')]) + ', file=sys.stderr)');
     Lines.Add('    except OSError as error:');
-    Lines.Add('        print(f"Archiv {role}: Datei- oder Speicherzugriff fehlgeschlagen (Systemfehler {error.errno}).", file=sys.stderr)');
+    Lines.Add('        print(' + PyMsg('script.msg.archiveDetail', ['role', PyMsg('script.msg.archiveAccess', ['error.errno'])]) + ', file=sys.stderr)');
     Lines.Add('    except ValueError as error:');
     Lines.Add('        reasons = {');
-    Lines.Add('            "archive path leaves the target": "Pfad liegt außerhalb des Zielordners",');
-    Lines.Add('            "invalid or repeated archive path": "ungültiger oder doppelter Archivpfad",');
-    Lines.Add('            "not enough space in the target mount": "zu wenig Speicher im Ziel-Mount",');
-    Lines.Add('            "archive contains a link or special file": "Verknüpfung oder Spezialdatei im Archiv",');
-    Lines.Add('            "nested mount at restore target": "verschachtelter Mount im Zielordner",');
+    Lines.Add('            "archive path leaves the target": ' + PyMsg('script.msg.archiveOutside') + ',');
+    Lines.Add('            "invalid or repeated archive path": ' + PyMsg('script.msg.archivePath') + ',');
+    Lines.Add('            "not enough space in the target mount": ' + PyMsg('script.msg.archiveSpace') + ',');
+    Lines.Add('            "archive contains a link or special file": ' + PyMsg('script.msg.archiveLink') + ',');
+    Lines.Add('            "nested mount at restore target": ' + PyMsg('script.msg.archiveNested') + ',');
     Lines.Add('        }');
-    Lines.Add('        print(f"Archiv {role}: {reasons.get(str(error), ''ungültiger Archiveintrag'')}.", file=sys.stderr)');
+    Lines.Add('        print(' + PyMsg('script.msg.archiveDetail', ['role',
+      'reasons.get(str(error), ' + PyMsg('script.msg.archiveEntry') + ')']) + ', file=sys.stderr)');
     Lines.Add('    else:');
     Lines.Add('        return');
     Lines.Add('    sys.exit(1)');
@@ -810,7 +812,7 @@ begin
     Lines.Add('  docker build -q -t "$image" "$build_dir" >/dev/null 2>&1');
     Lines.Add('fi');
     Lines.Add('');
-    Lines.Add('stage=''Docker-Container für die Wiederherstellung starten''');
+    Lines.Add('stage=' + ShMsg('script.msg.startRestoreContainer'));
     Lines.Add('if [ -n "$old" ]; then docker rm "$old" >/dev/null 2>&1; fi');
     Lines.Add('id=$(docker run --detach --name "$job" --restart=no --network none --stop-timeout 240 --log-driver local \');
     Lines.Add('  --label de.computerralle.paperless.restore=pg18 \');

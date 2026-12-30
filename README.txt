@@ -1,5 +1,17 @@
 ﻿# Paperless Backup Programm
 
+## Mehrsprachige Oberfläche / Multilingual interface – 24.12.2026
+
+Neue Unit `AppLanguage.pas` lädt UTF-8-JSON-Sprachdateien. `de-DE`, `en-US` und `ko-KR` stecken als Ressourcen in der EXE (`LanguageFiles.rc`), das Programm bleibt also eine einzelne Datei. Sobald der Installationsordner existiert (Standard `%USERPROFILE%\Paperless Backup Programm PG18`, sonst der gewählte Pfad), schreibt das Programm sie in dessen Unterordner `lang`; bringt eine neue EXE geänderte Texte mit, werden sie dort erneuert (`Sprachstand.txt`). Eine Datei in `lang` wird zuerst gelesen, fehlt sie, gilt der Text aus der EXE. Bildschirmtexte werden über `Tr('schlüssel')` gelesen. Fehlt ein Schlüssel, gilt `en-US`, danach der Schlüssel selbst. Zunächst gibt es `de-DE`, `en-US` und `ko-KR`; Japanisch folgt später als eigene Datei `ja-JP.json`.
+
+Beim ersten Start fragt das Programm nach der Sprache, auch bei bestehenden Installationen nach dem Update auf diese Version; vorgewählt ist die Windows-Anzeigesprache (Deutsch, Koreanisch, sonst Englisch). Später lässt sich die Sprache in den Einstellungen ändern. Die Wahl wird pro Benutzer in `%LOCALAPPDATA%\Paperless Backup Programm PG18\Sprache.ini` gespeichert. Übersetzt sind Fenster, Dialoge und Meldungen.
+
+Die erzeugten Skripte und ihre Protokolle bleiben deutsch. Das Programm übersetzt ihre Ausgabe erst bei der Anzeige (`ScriptMessages.pas`). Wer eine Skriptmeldung ändert, muss den deutschen Text des Schlüssels `script.msg.*` in `de-DE.json` angleichen; `Tests/ScriptMessages.Tests.ps1` prüft das.
+
+`en-US.json` ist die Referenz und muss jeden Schlüssel enthalten. `Tests/LanguageFiles.Tests.ps1` prüft JSON, Codes, fehlende Schlüssel und Platzhalter. Die Dateien in `lang` des Projekts werden beim Build über `LanguageFiles.rc` eingebettet; der Test prüft auch, dass jede Sprachdatei dort eingetragen ist. Win64-IDE-Build steht aus.
+
+English: New unit `AppLanguage.pas` loads UTF-8 JSON language files. `de-DE`, `en-US` and `ko-KR` are embedded in the EXE as resources (`LanguageFiles.rc`), so the program stays a single file; once the installation folder exists they are written to its `lang` subfolder and renewed when a new EXE brings changed texts. A file in `lang` is read first, otherwise the embedded text is used; texts are read with `Tr('key')` and fall back to `en-US`. German, English and Korean first, Japanese later. At the first start the program asks for the language, also in existing installations after the update to this version, with the Windows display language preselected; it can be changed later in the settings and is stored per user. Windows, dialogs and messages are translated. Generated scripts and their logs stay German; their output is translated only when shown (`ScriptMessages.pas`, checked by `Tests/ScriptMessages.Tests.ps1`). Win64 IDE build pending.
+
 ## Fester Statusbalken und aktualisierte Anleitung – 23.11.2026
 
 Der grüne Statusbalken im Einstellungstab bleibt oberhalb der Scrollbox sichtbar. Nur die darunterliegenden Einstellungen scrollen. Die ODT-Anleitung beschreibt die lokale Nachinstallation, getrennte Installationsstände, den Erhalt der Serverversionen, Mausradbedienung und SSH-Wiederverbindung bei Serverinstallation und Update.

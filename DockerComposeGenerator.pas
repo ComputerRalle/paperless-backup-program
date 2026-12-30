@@ -50,7 +50,7 @@ procedure SaveDockerComposeFile(const TargetPath, Content: string);
 implementation
 
 uses
-  System.Classes, System.SysUtils, System.IOUtils, AppConfig;
+  System.Classes, System.SysUtils, System.IOUtils, AppConfig, AppLanguage;
 // Erzeugt die fünf Dienste broker, db, gotenberg, tika und paperless für das PG18-Projekt.
 // Versionsfelder liefern die ausgewählten Tags; Redis bezeichnet intern den Valkey-Broker. Alpine/Busybox sind keine Dauerdienste.
 // Der Datenbankmount verwendet /var/lib/postgresql für PG18. Ein PostgreSQL-17-Datenverzeichnis darf nicht direkt übernommen werden.
@@ -89,13 +89,13 @@ begin
     'services:' + sLineBreak +
     '  broker:' + sLineBreak +
     '    #############################################################' + sLineBreak +
-    '    # Hier können Sie die Valkey-Versionsnummer eingeben' + sLineBreak +
+    '    # ' + TrFmt('file.composeVersion', ['Valkey']) + sLineBreak +
     '    image: valkey/valkey:'+ Versions.Redis + sLineBreak +
     '    #############################################################' + sLineBreak +
     '    restart: always' + sLineBreak + sLineBreak +
     '  db:' + sLineBreak +
     '    #############################################################' + sLineBreak +
-    '    # Hier können Sie die PostgreSQL-Versionsnummer eingeben' + sLineBreak +
+    '    # ' + TrFmt('file.composeVersion', ['PostgreSQL']) + sLineBreak +
     '    image: postgres:' + Versions.Postgres + sLineBreak +
     '    #############################################################' + sLineBreak +
     '    restart: always' + sLineBreak +
@@ -109,7 +109,7 @@ begin
     // Gewählte Image-Tags unverändert übernehmen; Vorgaben sind Gotenberg 8 und Tika 3.2.3.0.
     '  gotenberg:' + sLineBreak +
     '    #############################################################' + sLineBreak +
-    '    # Hier können Sie die Gotenberg-Versionsnummer eingeben' + sLineBreak +
+    '    # ' + TrFmt('file.composeVersion', ['Gotenberg']) + sLineBreak +
     '    image: gotenberg/gotenberg:' + Versions.Gotenberg + sLineBreak +
     '    #############################################################' + sLineBreak +
     '    restart: always' + sLineBreak +
@@ -119,13 +119,13 @@ begin
     '      - "--chromium-allow-list=file:///tmp/.*"' + sLineBreak + sLineBreak +
     '  tika:' + sLineBreak +
     '    #############################################################' + sLineBreak +
-    '    # Hier können Sie die Tika-Versionsnummer eingeben' + sLineBreak +
+    '    # ' + TrFmt('file.composeVersion', ['Tika']) + sLineBreak +
     '    image: apache/tika:' + Versions.Tika + sLineBreak +
     '    #############################################################' + sLineBreak +
     '    restart: always' + sLineBreak + sLineBreak +
     '  paperless:' + sLineBreak +
     '    #############################################################' + sLineBreak +
-    '    # Hier können Sie die Paperless-Versionsnummer eingeben' + sLineBreak +
+    '    # ' + TrFmt('file.composeVersion', ['Paperless']) + sLineBreak +
     '    image: ghcr.io/paperless-ngx/paperless-ngx:' + Versions.Paperless + sLineBreak +
     '    #############################################################' + sLineBreak +
     '    depends_on:' + sLineBreak +
