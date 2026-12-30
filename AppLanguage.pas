@@ -23,11 +23,12 @@
 
 // Language files: UTF-8 JSON files. de-DE, en-US and ko-KR are embedded in the EXE as resources
 // (LanguageFiles.rc), so the program stays a single file. When the installation folder exists, they are
-// written to its "lang" folder. A file there is read first; without it the embedded text is used.
+// written to its "lang" folder. A file there is read first; without it, or for keys it lacks, the embedded text is used.
 // Screen texts are read with Tr('key'); missing keys fall back to en-US, then to the key itself.
 // Sprachdateien: UTF-8-JSON-Dateien. de-DE, en-US und ko-KR sind als Ressourcen in der EXE enthalten
 // (LanguageFiles.rc), damit das Programm eine einzelne Datei bleibt. Sobald der Installationsordner existiert,
-// werden sie in dessen Ordner "lang" geschrieben. Eine Datei dort wird zuerst gelesen, sonst der eingebettete Text.
+// werden sie in dessen Ordner "lang" geschrieben. Eine Datei dort wird zuerst gelesen; fehlt sie oder
+// fehlt darin ein Schlüssel, gilt der eingebettete Text.
 // Bildschirmtexte werden mit Tr('Schlüssel') gelesen; fehlende Schlüssel fallen auf en-US, dann auf den Schlüssel zurück.
 unit AppLanguage;
 
@@ -234,13 +235,27 @@ begin
     Value.Free;
 end;
 
+// Parse the copy of a language in the EXE. Returns nil if there is none.
+// Die Kopie einer Sprache in der EXE parsen. Liefert nil, wenn es keine gibt.
+function ReadEmbeddedLanguageRoot(const Code: string): TJSONObject;
+var
+  Bytes: TBytes;
+begin
+  Result := nil;
+  Bytes := EmbeddedLanguageBytes(Code);
+  if Length(Bytes) = 0 then Exit;
+  try
+    Result := ParseLanguageContent(TEncoding.UTF8.GetString(Bytes));
+  except
+    Result := nil;
+  end;
+end;
+
 // Read and parse a language: first the file in the lang folder, then the copy in the EXE.
 // Returns nil if neither is a valid JSON object.
 // Eine Sprache lesen und parsen: zuerst die Datei im Ordner lang, dann die Kopie in der EXE.
 // Liefert nil, wenn keine von beiden ein gültiges JSON-Objekt ist.
 function ReadLanguageRoot(const Code: string): TJSONObject;
-var
-  Bytes: TBytes;
 begin
   Result := nil;
   if not IsValidLanguageCode(Code) then Exit;
@@ -253,13 +268,7 @@ begin
     end;
     if Result <> nil then Exit;
   end;
-  Bytes := EmbeddedLanguageBytes(Code);
-  if Length(Bytes) > 0 then
-  try
-    Result := ParseLanguageContent(TEncoding.UTF8.GetString(Bytes));
-  except
-    Result := nil;
-  end;
+  Result := ReadEmbeddedLanguageRoot(Code);
 end;
 
 procedure PrepareLanguageFiles(const InstallationFolder: string);
@@ -297,17 +306,14 @@ begin
   end;
 end;
 
-// Fill Target from the "strings" object. Non-string values are ignored.
-// Target aus dem Objekt "strings" füllen. Nicht-Text-Werte werden ignoriert.
-function LoadLanguageFile(const Code: string; Target: TDictionary<string, string>): Boolean;
+// Add the texts of the "strings" object to Target and free Root. Non-string values are ignored.
+// Die Texte des Objekts "strings" in Target übernehmen und Root freigeben. Nicht-Text-Werte werden ignoriert.
+function AddLanguageTexts(Root: TJSONObject; Target: TDictionary<string, string>): Boolean;
 var
-  Root: TJSONObject;
   StringsValue: TJSONValue;
   Pair: TJSONPair;
 begin
   Result := False;
-  Target.Clear;
-  Root := ReadLanguageRoot(Code);
   if Root = nil then Exit;
   try
     StringsValue := Root.GetValue('strings');
@@ -319,6 +325,18 @@ begin
   finally
     Root.Free;
   end;
+end;
+
+// Load the texts of a language. The file in the lang folder overrides the texts in the EXE, so keys missing
+// in an older file still have a text, e.g. when the folder cannot be written.
+// Die Texte einer Sprache laden. Die Datei im Ordner lang hat Vorrang vor den Texten in der EXE. Fehlen in einer
+// älteren Datei Schlüssel, z. B. weil der Ordner nicht beschreibbar ist, gibt es dafür trotzdem einen Text.
+function LoadLanguageFile(const Code: string; Target: TDictionary<string, string>): Boolean;
+begin
+  Target.Clear;
+  Result := AddLanguageTexts(ReadEmbeddedLanguageRoot(Code), Target);
+  if AddLanguageTexts(ReadLanguageRoot(Code), Target) then
+    Result := True;
 end;
 
 function ReadLanguageTexts(const Code: string): TArray<TPair<string, string>>;
