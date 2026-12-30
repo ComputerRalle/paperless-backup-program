@@ -3917,8 +3917,8 @@ begin
   FillLanguageList;
 end;
 
-// Ask for the language once before the first installation step. False if the user cancels.
-// Vor dem ersten Einrichtungsschritt einmalig nach der Sprache fragen. False bei Abbruch.
+// Ask for the language once if none is saved yet. False if the user cancels.
+// Einmalig nach der Sprache fragen, solange keine gespeichert ist. False bei Abbruch.
 function TMainformFrm.ChooseFirstLanguage: Boolean;
 var
   Languages: TArray<TLanguageInfo>;
@@ -4040,17 +4040,21 @@ begin
   // The language files must be in place before the first language dialog.
   // Die Sprachdateien müssen vor dem ersten Sprachdialog bereitliegen.
   PrepareLanguageFiles(AppDataFolder);
+  // Ask for the language once, for new installations and for existing ones after the update.
+  // Cancelling ends a first setup; an existing installation keeps the Windows language and asks again next time.
+  // Einmalig nach der Sprache fragen, bei neuen und nach dem Update auch bei bestehenden Installationen.
+  // Abbrechen beendet eine erste Einrichtung; eine bestehende Installation nutzt die Windows-Sprache und fragt beim nächsten Start erneut.
+  if not ChooseFirstLanguage and not InstallationPathReady then
+  begin
+    Application.Terminate;
+    Exit;
+  end;
 
   // Choose the first operating mode before local setup or Docker checks.
   // Die erste Betriebsart vor lokaler Einrichtung und Dockerprüfung auswählen.
   OpenServerSettings := False;
   if not InstallationPathReady then
   begin
-    if not ChooseFirstLanguage then
-    begin
-      Application.Terminate;
-      Exit;
-    end;
     FirstModeChoice := RequestInstallationModeDialog;
     if (FirstModeChoice <> mrYes) and (FirstModeChoice <> mrNo) then
     begin
