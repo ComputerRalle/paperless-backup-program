@@ -42,7 +42,7 @@ const
   // Application names and folders.
   // Anwendungsnamen und Ordner.
   AppDisplayName = 'Paperless Backup Programm';
-  AppStatusTitle = '#ComputerRalle - Paperless Backup Programm ';
+  AppStatusTitle = '#ComputerRalle && Jeongeon AI Tech - Paperless Backup Programm ';
   AppDataFolderName = 'Paperless Backup Programm PG18';
   ComposeProjectName = 'paperless-ngx-pg18';
   ServerInstallFolder = '/opt/paperless';

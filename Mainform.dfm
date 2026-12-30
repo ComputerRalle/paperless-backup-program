@@ -5,7 +5,7 @@ object MainformFrm: TMainformFrm
   HorzScrollBar.Tracking = True
   VertScrollBar.Smooth = True
   VertScrollBar.Tracking = True
-  Caption = '  #ComputerRalle Paperless Backup Programm'
+  Caption = '  #ComputerRalle & Jeongeon AI Tech - Paperless Backup Programm'
   ClientHeight = 611
   ClientWidth = 844
   Color = clBtnFace
@@ -138252,7 +138252,6 @@ object MainformFrm: TMainformFrm
       Top = 29
       Width = 836
       Height = 559
-      Align = alClient
       BevelOuter = bvNone
       ParentBackground = False
       TabOrder = 1
@@ -138909,204 +138908,18 @@ object MainformFrm: TMainformFrm
         VertScrollBar.Tracking = True
         Align = alClient
         BorderStyle = bsNone
-        OnMouseWheel = SettingsMouseWheel
         TabOrder = 0
+        OnMouseWheel = SettingsMouseWheel
         object Label26: TLabel
-          Left = 31
-          Top = 99
+          Left = 33
+          Top = 19
           Width = 95
           Height = 18
           Caption = 'Einstellungen'
         end
-        object LanguageLbl: TLabel
-          Left = 477
-          Top = 99
-          Width = 59
-          Height = 18
-          Caption = 'Sprache'
-        end
-        object LanguageHintLbl: TLabel
-          Left = 33
-          Top = 124
-          Width = 491
-          Height = 18
-          Caption = 
-            'Einige Texte '#228'ndern sich erst nach einem Neustart des Prog' +
-            'ramms.'
-          Visible = False
-        end
-        object Label19: TLabel
-          Left = 33
-          Top = 153
-          Width = 290
-          Height = 18
-          Caption = 'Papierkorb Aufbewahrungszeit in Tagen'
-        end
-        object OnlyIntegerAllowedLbl: TLabel
-          Left = 419
-          Top = 153
-          Width = 126
-          Height = 18
-          Caption = 'Nur Ganz-Zahlen'
-          Visible = False
-        end
-        object SettingsSavedLbl: TLabel
-          Left = 362
-          Top = 524
-          Width = 185
-          Height = 18
-          Caption = 'Einstellungen gespeichert'
-          Visible = False
-        end
-        object Label38: TLabel
-          Left = 33
-          Top = 197
-          Width = 107
-          Height = 18
-          Caption = 'Redis-Version:'
-        end
-        object Label39: TLabel
-          Left = 32
-          Top = 269
-          Width = 137
-          Height = 18
-          Caption = 'PostreSQL-Verion:'
-        end
-        object Label40: TLabel
-          Left = 33
-          Top = 341
-          Width = 147
-          Height = 18
-          Caption = 'Gotenberg-Version:'
-        end
-        object Label41: TLabel
-          Left = 33
-          Top = 414
-          Width = 91
-          Height = 18
-          Caption = 'Tika-Version'
-        end
-        object Label42: TLabel
-          Left = 344
-          Top = 197
-          Width = 104
-          Height = 18
-          Caption = 'Alpine-Version'
-        end
-        object Label43: TLabel
-          Left = 344
-          Top = 269
-          Width = 125
-          Height = 18
-          Caption = 'Busybox-Version'
-        end
-        object Label44: TLabel
-          Left = 344
-          Top = 341
-          Width = 131
-          Height = 18
-          Caption = 'Paperless-Version'
-        end
-        object ExternalServerTitleLbl: TLabel
-          Left = 33
-          Top = 599
-          Width = 272
-          Height = 18
-          Caption = 'Servereinstellungen Paperless Extern'
-        end
-        object ExternalConnectionStatusLbl: TLabel
-          Left = 344
-          Top = 599
-          Width = 188
-          Height = 18
-          Caption = 'Verbindung nicht getestet'
-        end
-        object ExternalHostLbl: TLabel
-          Left = 33
-          Top = 639
-          Width = 174
-          Height = 18
-          Caption = 'IP-Adresse / Hostname'
-        end
-        object ExternalPortLbl: TLabel
-          Left = 33
-          Top = 679
-          Width = 69
-          Height = 18
-          Caption = 'SSH-Port'
-        end
-        object ExternalWebPortLbl: TLabel
-          Left = 477
-          Top = 679
-          Width = 140
-          Height = 18
-          Caption = 'Paperless-Webport'
-          FocusControl = ExternalWebPortEdit
-        end
-        object ExternalUserLbl: TLabel
-          Left = 33
-          Top = 719
-          Width = 109
-          Height = 18
-          Caption = 'Benutzername'
-        end
-        object ExternalPasswordLbl: TLabel
-          Left = 33
-          Top = 924
-          Width = 69
-          Height = 18
-          Caption = 'Passwort'
-        end
-        object ExternalKeyLbl: TLabel
-          Left = 33
-          Top = 844
-          Width = 154
-          Height = 18
-          Caption = 'SSH-Key (Dateipfad)'
-          Enabled = False
-        end
-        object ExternalComposePathLbl: TLabel
-          Left = 33
-          Top = 974
-          Width = 205
-          Height = 18
-          Caption = 'Pfad zum Compose-Ordner'
-        end
-        object ExternalComposeProjectLbl: TLabel
-          Left = 33
-          Top = 1014
-          Width = 175
-          Height = 18
-          Caption = 'Compose-Projektname'
-        end
-        object ExternalBackupFolderLbl: TLabel
-          Left = 33
-          Top = 1054
-          Width = 110
-          Height = 18
-          Caption = 'Backupordner:'
-          FocusControl = ExternalBackupFolderEdit
-        end
-        object ExternalKeyPassphraseLbl: TLabel
-          Left = 33
-          Top = 884
-          Width = 156
-          Height = 18
-          Caption = 'SSH-Key-Passphrase'
-          Enabled = False
-        end
-        object LanguageCombo: TComboBox
-          Left = 565
-          Top = 96
-          Width = 250
-          Height = 26
-          Style = csDropDownList
-          TabOrder = 32
-          OnChange = LanguageComboChange
-        end
         object InstallationModeRadioGroup: TRadioGroup
           Left = 33
-          Top = 19
+          Top = 47
           Width = 782
           Height = 65
           Caption = 'Paperless-Installation'
@@ -139115,12 +138928,197 @@ object MainformFrm: TMainformFrm
           Items.Strings = (
             'Lokale Installation'
             'Externe Serverinstallation')
-          TabOrder = 1
+          TabOrder = 0
           OnClick = InstallationModeRadioGroupClick
+        end
+        object LanguageGroupBox: TGroupBox
+          Left = 33
+          Top = 125
+          Width = 782
+          Height = 88
+          Caption = 'Sprache'
+          TabOrder = 1
+          object LanguageHintLbl: TLabel
+            Left = 8
+            Top = 59
+            Width = 497
+            Height = 18
+            Caption = 'Einige Texte '#228'ndern sich erst nach einem Neustart des Programms.'
+            Visible = False
+          end
+          object LanguageCombo: TComboBox
+            Left = 8
+            Top = 27
+            Width = 250
+            Height = 26
+            Style = csDropDownList
+            TabOrder = 0
+            OnChange = LanguageComboChange
+          end
+        end
+        object Label19: TLabel
+          Left = 33
+          Top = 225
+          Width = 290
+          Height = 18
+          Caption = 'Papierkorb Aufbewahrungszeit in Tagen'
+        end
+        object OnlyIntegerAllowedLbl: TLabel
+          Left = 419
+          Top = 225
+          Width = 126
+          Height = 18
+          Caption = 'Nur Ganz-Zahlen'
+          Visible = False
+        end
+        object SettingsSavedLbl: TLabel
+          Left = 362
+          Top = 596
+          Width = 185
+          Height = 18
+          Caption = 'Einstellungen gespeichert'
+          Visible = False
+        end
+        object Label38: TLabel
+          Left = 33
+          Top = 269
+          Width = 107
+          Height = 18
+          Caption = 'Redis-Version:'
+        end
+        object Label39: TLabel
+          Left = 33
+          Top = 341
+          Width = 137
+          Height = 18
+          Caption = 'PostreSQL-Verion:'
+        end
+        object Label40: TLabel
+          Left = 33
+          Top = 413
+          Width = 147
+          Height = 18
+          Caption = 'Gotenberg-Version:'
+        end
+        object Label41: TLabel
+          Left = 33
+          Top = 486
+          Width = 91
+          Height = 18
+          Caption = 'Tika-Version'
+        end
+        object Label42: TLabel
+          Left = 344
+          Top = 269
+          Width = 104
+          Height = 18
+          Caption = 'Alpine-Version'
+        end
+        object Label43: TLabel
+          Left = 344
+          Top = 341
+          Width = 125
+          Height = 18
+          Caption = 'Busybox-Version'
+        end
+        object Label44: TLabel
+          Left = 344
+          Top = 413
+          Width = 131
+          Height = 18
+          Caption = 'Paperless-Version'
+        end
+        object ExternalServerTitleLbl: TLabel
+          Left = 33
+          Top = 671
+          Width = 272
+          Height = 18
+          Caption = 'Servereinstellungen Paperless Extern'
+        end
+        object ExternalConnectionStatusLbl: TLabel
+          Left = 344
+          Top = 671
+          Width = 188
+          Height = 18
+          Caption = 'Verbindung nicht getestet'
+        end
+        object ExternalHostLbl: TLabel
+          Left = 33
+          Top = 711
+          Width = 174
+          Height = 18
+          Caption = 'IP-Adresse / Hostname'
+        end
+        object ExternalPortLbl: TLabel
+          Left = 33
+          Top = 751
+          Width = 69
+          Height = 18
+          Caption = 'SSH-Port'
+        end
+        object ExternalWebPortLbl: TLabel
+          Left = 477
+          Top = 751
+          Width = 140
+          Height = 18
+          Caption = 'Paperless-Webport'
+          FocusControl = ExternalWebPortEdit
+        end
+        object ExternalUserLbl: TLabel
+          Left = 33
+          Top = 791
+          Width = 109
+          Height = 18
+          Caption = 'Benutzername'
+        end
+        object ExternalPasswordLbl: TLabel
+          Left = 33
+          Top = 996
+          Width = 69
+          Height = 18
+          Caption = 'Passwort'
+        end
+        object ExternalKeyLbl: TLabel
+          Left = 33
+          Top = 916
+          Width = 154
+          Height = 18
+          Caption = 'SSH-Key (Dateipfad)'
+          Enabled = False
+        end
+        object ExternalComposePathLbl: TLabel
+          Left = 33
+          Top = 1046
+          Width = 205
+          Height = 18
+          Caption = 'Pfad zum Compose-Ordner'
+        end
+        object ExternalComposeProjectLbl: TLabel
+          Left = 33
+          Top = 1086
+          Width = 175
+          Height = 18
+          Caption = 'Compose-Projektname'
+        end
+        object ExternalBackupFolderLbl: TLabel
+          Left = 33
+          Top = 1126
+          Width = 110
+          Height = 18
+          Caption = 'Backupordner:'
+          FocusControl = ExternalBackupFolderEdit
+        end
+        object ExternalKeyPassphraseLbl: TLabel
+          Left = 33
+          Top = 956
+          Width = 156
+          Height = 18
+          Caption = 'SSH-Key-Passphrase'
+          Enabled = False
         end
         object ExternalServerDividerPan: TPanel
           Left = 0
-          Top = 574
+          Top = 646
           Width = 815
           Height = 10
           BevelOuter = bvNone
@@ -139132,7 +139130,7 @@ object MainformFrm: TMainformFrm
         object SaveSettingsBtn: TButton
           AlignWithMargins = True
           Left = 565
-          Top = 504
+          Top = 576
           Width = 250
           Height = 60
           Margins.Left = 10
@@ -139146,7 +139144,7 @@ object MainformFrm: TMainformFrm
         end
         object PapierkorbAufbewahrungEdit: TEdit
           Left = 344
-          Top = 150
+          Top = 222
           Width = 69
           Height = 26
           TabOrder = 3
@@ -139154,8 +139152,8 @@ object MainformFrm: TMainformFrm
           OnChange = TrashRetentionEditChange
         end
         object redis_version_edit: TEdit
-          Left = 31
-          Top = 221
+          Left = 33
+          Top = 293
           Width = 225
           Height = 26
           TabStop = False
@@ -139163,8 +139161,8 @@ object MainformFrm: TMainformFrm
           TabOrder = 4
         end
         object postgres_version_edit: TEdit
-          Left = 32
-          Top = 293
+          Left = 33
+          Top = 365
           Width = 223
           Height = 26
           TabStop = False
@@ -139172,8 +139170,8 @@ object MainformFrm: TMainformFrm
           TabOrder = 5
         end
         object gotenberg_version_edit: TEdit
-          Left = 31
-          Top = 365
+          Left = 33
+          Top = 437
           Width = 223
           Height = 26
           TabStop = False
@@ -139181,8 +139179,8 @@ object MainformFrm: TMainformFrm
           TabOrder = 6
         end
         object tika_version_edit: TEdit
-          Left = 32
-          Top = 438
+          Left = 33
+          Top = 510
           Width = 225
           Height = 26
           TabStop = False
@@ -139191,7 +139189,7 @@ object MainformFrm: TMainformFrm
         end
         object alpine_version_edit: TEdit
           Left = 342
-          Top = 221
+          Top = 293
           Width = 208
           Height = 26
           TabStop = False
@@ -139200,7 +139198,7 @@ object MainformFrm: TMainformFrm
         end
         object busybox_version_edit: TEdit
           Left = 342
-          Top = 293
+          Top = 365
           Width = 208
           Height = 26
           TabStop = False
@@ -139209,7 +139207,7 @@ object MainformFrm: TMainformFrm
         end
         object paperless_version_edit: TEdit
           Left = 342
-          Top = 365
+          Top = 437
           Width = 208
           Height = 26
           TabStop = False
@@ -139218,7 +139216,7 @@ object MainformFrm: TMainformFrm
         end
         object Memo1: TMemo
           Left = 565
-          Top = 150
+          Top = 222
           Width = 250
           Height = 331
           TabStop = False
@@ -139245,7 +139243,7 @@ object MainformFrm: TMainformFrm
         end
         object ProtectCustomFilesCB: TCheckBox
           Left = 342
-          Top = 406
+          Top = 478
           Width = 210
           Height = 65
           Caption = 'Compose-Datei vor '#220'berschreiben sch'#252'tzen'
@@ -139255,10 +139253,10 @@ object MainformFrm: TMainformFrm
         end
         object OnlyPaperlessVersionCB: TCheckBox
           Left = 33
-          Top = 479
+          Top = 551
           Width = 343
           Height = 17
-          Caption = 'Nur Paperless Version '#195'ndern'
+          Caption = 'Nur Paperless Version '#196'ndern'
           Checked = True
           Enabled = False
           State = cbChecked
@@ -139267,7 +139265,7 @@ object MainformFrm: TMainformFrm
         end
         object CheckBox1: TCheckBox
           Left = 33
-          Top = 509
+          Top = 581
           Width = 343
           Height = 17
           TabStop = False
@@ -139277,7 +139275,7 @@ object MainformFrm: TMainformFrm
         end
         object ExternalHostEdit: TEdit
           Left = 344
-          Top = 636
+          Top = 708
           Width = 471
           Height = 26
           TabOrder = 15
@@ -139285,7 +139283,7 @@ object MainformFrm: TMainformFrm
         end
         object ExternalPortEdit: TEdit
           Left = 344
-          Top = 676
+          Top = 748
           Width = 100
           Height = 26
           TabOrder = 16
@@ -139293,7 +139291,7 @@ object MainformFrm: TMainformFrm
         end
         object ExternalWebPortEdit: TEdit
           Left = 715
-          Top = 676
+          Top = 748
           Width = 100
           Height = 26
           MaxLength = 5
@@ -139302,7 +139300,7 @@ object MainformFrm: TMainformFrm
         end
         object ExternalUserEdit: TEdit
           Left = 344
-          Top = 716
+          Top = 788
           Width = 471
           Height = 26
           TabOrder = 18
@@ -139310,7 +139308,7 @@ object MainformFrm: TMainformFrm
         end
         object ExternalAuthRadioGroup: TRadioGroup
           Left = 33
-          Top = 749
+          Top = 821
           Width = 782
           Height = 75
           Caption = 'SSH-Anmeldung'
@@ -139324,7 +139322,7 @@ object MainformFrm: TMainformFrm
         end
         object ExternalKeyEdit: TEdit
           Left = 344
-          Top = 841
+          Top = 913
           Width = 471
           Height = 26
           Enabled = False
@@ -139333,7 +139331,7 @@ object MainformFrm: TMainformFrm
         end
         object ExternalKeyPassphraseEdit: TEdit
           Left = 344
-          Top = 881
+          Top = 953
           Width = 471
           Height = 26
           Enabled = False
@@ -139343,7 +139341,7 @@ object MainformFrm: TMainformFrm
         end
         object ExternalPasswordEdit: TEdit
           Left = 344
-          Top = 921
+          Top = 993
           Width = 471
           Height = 26
           PasswordChar = '*'
@@ -139352,7 +139350,7 @@ object MainformFrm: TMainformFrm
         end
         object ExternalComposePathEdit: TEdit
           Left = 344
-          Top = 971
+          Top = 1043
           Width = 471
           Height = 26
           TabOrder = 23
@@ -139360,7 +139358,7 @@ object MainformFrm: TMainformFrm
         end
         object ExternalComposeProjectEdit: TEdit
           Left = 344
-          Top = 1011
+          Top = 1083
           Width = 471
           Height = 26
           TabOrder = 24
@@ -139369,7 +139367,7 @@ object MainformFrm: TMainformFrm
         end
         object ExternalBackupFolderEdit: TEdit
           Left = 344
-          Top = 1051
+          Top = 1123
           Width = 471
           Height = 26
           TabOrder = 25
@@ -139377,7 +139375,7 @@ object MainformFrm: TMainformFrm
         end
         object UseSavedSshCredentialCB: TCheckBox
           Left = 33
-          Top = 1079
+          Top = 1151
           Width = 500
           Height = 20
           Caption = 'Gespeicherte Zugangsdaten verwenden'
@@ -139388,7 +139386,7 @@ object MainformFrm: TMainformFrm
         end
         object TestExternalConnectionBtn: TButton
           Left = 33
-          Top = 1104
+          Top = 1176
           Width = 250
           Height = 60
           Caption = 'Verbindung testen'
@@ -139397,7 +139395,7 @@ object MainformFrm: TMainformFrm
         end
         object CreateExternalBackupFolderBtn: TButton
           Left = 299
-          Top = 1104
+          Top = 1176
           Width = 250
           Height = 60
           Caption = 'Backupordner anlegen'
@@ -139406,7 +139404,7 @@ object MainformFrm: TMainformFrm
         end
         object SaveExternalServerBtn: TButton
           Left = 565
-          Top = 1104
+          Top = 1176
           Width = 250
           Height = 60
           Caption = 'Serverdaten Speichern'
@@ -139416,7 +139414,7 @@ object MainformFrm: TMainformFrm
         end
         object InstallServerPaperlessBtn: TButton
           Left = 565
-          Top = 1176
+          Top = 1248
           Width = 250
           Height = 60
           Caption = 'Paperless installieren'
@@ -139446,37 +139444,28 @@ object MainformFrm: TMainformFrm
       object Label22: TLabel
         Left = 31
         Top = 109
-        Width = 747
+        Width = 636
         Height = 18
         Caption = 
-          'Hier habe ich ein paar Links f'#252'r Sie, die Ihnen bei der Verwendu' +
-          'ng dieses Programmes helfen k'#246'nnen.'
+          'Hier finden Sie hilfreiche Informationen und weiterf'#252'hrende Link' +
+          's zu unserer Software.'
       end
       object ImpressumLbl: TLabel
         Left = 31
         Top = 204
-        Width = 123
+        Width = 84
         Height = 18
         Cursor = crHandPoint
-        Caption = 'Mein Impressum'
+        Caption = 'Impressum'
         OnClick = ImprintLblClick
-      end
-      object PaplerlessPlayListLbl: TLabel
-        Left = 31
-        Top = 284
-        Width = 240
-        Height = 18
-        Cursor = crHandPoint
-        Caption = 'Meine Paperless YouTube Playlist'
-        OnClick = PaperlessPlaylistLblClick
       end
       object MeinYouTubeKanalLbl: TLabel
         Left = 31
-        Top = 394
-        Width = 146
+        Top = 344
+        Width = 221
         Height = 18
         Cursor = crHandPoint
-        Caption = 'Mein YouTube Kanal'
+        Caption = 'ComputerRalle YouTube Kanal'
         OnClick = MyYouTubeChannelLblClick
       end
       object Label23: TLabel
@@ -139487,70 +139476,27 @@ object MainformFrm: TMainformFrm
         Cursor = crHandPoint
         Caption = 'Rechtliches'
       end
-      object Label24: TLabel
-        Left = 31
-        Top = 254
-        Width = 158
-        Height = 18
-        Cursor = crHandPoint
-        Caption = 'Themen zu Paperless'
-      end
-      object BackupProgrammAnleitungLbl: TLabel
-        Left = 31
-        Top = 314
-        Width = 285
-        Height = 18
-        Cursor = crHandPoint
-        Caption = 'Paperless Backup Programm Anleitung'
-        OnClick = BackupProgramGuideLblClick
-      end
       object Label30: TLabel
         Left = 31
-        Top = 364
-        Width = 268
+        Top = 314
+        Width = 353
         Height = 18
         Cursor = crHandPoint
-        Caption = 'Weitere Themen rund um Computer'
-      end
-      object Web1Lbl: TLabel
-        Left = 31
-        Top = 424
-        Width = 153
-        Height = 18
-        Cursor = crHandPoint
-        Caption = 'ralf-peter-kleinert.de'
-        OnClick = Web1LblClick
+        Caption = 'Ralf-Peter Kleinert / Projektgr'#252'nder / Entwickler'
       end
       object Web2Lbl: TLabel
         Left = 31
-        Top = 454
+        Top = 374
         Width = 189
         Height = 18
         Cursor = crHandPoint
         Caption = 'blog.ralf-peter-kleinert.de'
         OnClick = Web2LblClick
       end
-      object Label31: TLabel
-        Left = 467
-        Top = 174
-        Width = 292
-        Height = 18
-        Cursor = crHandPoint
-        Caption = 'Bitte abonnieren Sie meinen Newsletter'
-      end
-      object NewsletterLbl: TLabel
-        Left = 467
-        Top = 204
-        Width = 169
-        Height = 18
-        Cursor = crHandPoint
-        Caption = 'Zu meinem Newsletter'
-        OnClick = NewsletterLblClick
-      end
       object AboutLbl: TLabel
         Left = 467
         Top = 254
-        Width = 167
+        Width = 170
         Height = 18
         Cursor = crHandPoint
         Caption = #220'ber dieses Programm'
@@ -139559,25 +139505,34 @@ object MainformFrm: TMainformFrm
       object LocalizationHintLbl: TLabel
         Left = 467
         Top = 314
-        Width = 168
+        Width = 280
         Height = 18
-        Caption = 'Mehrsprachige Version'
+        Caption = 'Mehrsprachige Version / Mitentwickler'
       end
       object LocalizationCreditLbl: TLabel
         Left = 467
         Top = 344
-        Width = 214
+        Width = 226
         Height = 18
         Caption = 'Hyeon Park, Jeongeon AI Tech'
       end
       object LocalizationWebLbl: TLabel
         Left = 467
         Top = 374
-        Width = 130
+        Width = 137
         Height = 18
         Cursor = crHandPoint
         Caption = 'www.j-aitech.com'
         OnClick = LocalizationWebLblClick
+      end
+      object BackupProgrammAnleitungLbl: TLabel
+        Left = 31
+        Top = 254
+        Width = 285
+        Height = 18
+        Cursor = crHandPoint
+        Caption = 'Paperless Backup Programm Anleitung'
+        OnClick = BackupProgramGuideLblClick
       end
       object Panel16: TPanel
         Left = 0

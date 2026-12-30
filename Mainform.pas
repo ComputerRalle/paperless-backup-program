@@ -172,21 +172,15 @@ type
     Label29: TLabel;
     Label22: TLabel;
     ImpressumLbl: TLabel;
-    PaplerlessPlayListLbl: TLabel;
     MeinYouTubeKanalLbl: TLabel;
     Label23: TLabel;
-    Label24: TLabel;
-    BackupProgrammAnleitungLbl: TLabel;
     Label30: TLabel;
-    Web1Lbl: TLabel;
     Web2Lbl: TLabel;
-    Label31: TLabel;
-    NewsletterLbl: TLabel;
     AboutLbl: TLabel;
     LocalizationHintLbl: TLabel;
     LocalizationCreditLbl: TLabel;
     LocalizationWebLbl: TLabel;
-    LanguageLbl: TLabel;
+    LanguageGroupBox: TGroupBox;
     LanguageCombo: TComboBox;
     LanguageHintLbl: TLabel;
     redis_version_edit: TEdit;
@@ -216,6 +210,7 @@ type
     ProgressBar1: TProgressBar;
     BusyWaitLbl: TLabel;
     Button1: TButton;
+    BackupProgrammAnleitungLbl: TLabel;
     procedure StartPaperlessBackupBtnClick(Sender: TObject);
     procedure LoadServerBackupBtnClick(Sender: TObject);
     procedure SendServerBackupBtnClick(Sender: TObject);
@@ -3821,7 +3816,7 @@ begin
   SaveEmailSettingsBtn.Caption := Tr('common.saveSettings');
   // Settings
   // Einstellungen
-  LanguageLbl.Caption := Tr('settings.language.label');
+  LanguageGroupBox.Caption := Tr('settings.language.label');
   LanguageHintLbl.Caption := Tr('settings.language.restartHint');
   InstallationModeRadioGroup.Caption := Tr('settings.installation');
   InstallationModeRadioGroup.Items[0] := Tr('settings.installation.local');
@@ -3866,14 +3861,14 @@ begin
   Label21.Caption := Tr('tab.help');
   Label22.Caption := Tr('help.intro');
   ImpressumLbl.Caption := Tr('help.imprint');
-  PaplerlessPlayListLbl.Caption := Tr('help.playlist');
+  //PaplerlessPlayListLbl.Caption := Tr('help.playlist');
   MeinYouTubeKanalLbl.Caption := Tr('help.channel');
   Label23.Caption := Tr('help.legal');
-  Label24.Caption := Tr('help.paperlessTopics');
+  //Label24.Caption := Tr('help.paperlessTopics');
   BackupProgrammAnleitungLbl.Caption := Tr('help.manual');
   Label30.Caption := Tr('help.computerTopics');
-  Label31.Caption := Tr('help.newsletterHint');
-  NewsletterLbl.Caption := Tr('help.newsletter');
+  //Label31.Caption := Tr('help.newsletterHint');
+  //NewsletterLbl.Caption := Tr('help.newsletter');
   LocalizationHintLbl.Caption := Tr('help.localizationHint');
   LocalizationCreditLbl.Caption := Tr('help.localizationCredit');
 end;
@@ -4713,12 +4708,14 @@ begin
       Font.Color := clYellow;
     end;
 
+    {
     with PaplerlessPlayListLbl do
     begin
       StyleElements := StyleElements - [seFont];
       Transparent := True;
       Font.Color := clYellow;
     end;
+    }
 
     with MeinYouTubeKanalLbl do
     begin
@@ -4734,12 +4731,14 @@ begin
       Font.Color := clYellow;
     end;
 
+    {
     with Web1Lbl do
     begin
       StyleElements := StyleElements - [seFont];
       Transparent := True;
       Font.Color := clYellow;
     end;
+    }
 
     with Web2Lbl do
     begin
@@ -4748,12 +4747,14 @@ begin
       Font.Color := clYellow;
     end;
 
+    {
     with NewsletterLbl do
     begin
       StyleElements := StyleElements - [seFont];
       Transparent := True;
       Font.Color := clYellow;
     end;
+    }
 
     with AboutLbl do
     begin
