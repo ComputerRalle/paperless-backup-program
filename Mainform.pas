@@ -311,6 +311,10 @@ type
     // Language codes in the order of LanguageCombo.Items.
     // Sprachcodes in der Reihenfolge von LanguageCombo.Items.
     FLanguageCodes: TArray<string>;
+    // Key and value of the shown connection status, so a language change can translate it again.
+    // Schlüssel und Wert des angezeigten Verbindungsstatus, damit ein Sprachwechsel ihn neu übersetzen kann.
+    FConnectionStatusKey: string;
+    FConnectionStatusArg: string;
     FExternalTestTimer: TTimer;
     FExternalTestResultPath: string;
     FExternalTestInvalidated: Boolean;
@@ -357,6 +361,8 @@ type
     procedure FillLanguageList;
     procedure ApplyStartLanguage;
     function ChooseFirstLanguage: Boolean;
+    procedure ShowConnectionStatus(const Key: string; const Arg: string = '');
+    procedure RefreshConnectionStatus;
     procedure CaptureVersionSnapshot;
     function VersionsChanged: Boolean;
     procedure LoadVersionsForMode(ExternalMode: Boolean; DefaultsOnly: Boolean = False);
@@ -2241,9 +2247,9 @@ begin
     FExternalConnectionState := ecsChecking;
     UpdateInstallationModeHeaders;
     if ConfirmFingerprint then
-      ExternalConnectionStatusLbl.Caption := Tr('connection.fingerprintQuery')
+      ShowConnectionStatus('connection.fingerprintQuery')
     else
-      ExternalConnectionStatusLbl.Caption := Tr('connection.testing');
+      ShowConnectionStatus('connection.testing');
     TestExternalConnectionBtn.Enabled := False;
     StartExternalStartupCheck(Host, UserName, PortNumber, KeyFile, SettingsPath,
       Application.ExeName, ComposeFile, UseKey, ConfirmFingerprint,
@@ -2265,7 +2271,7 @@ begin
       FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
       TestExternalConnectionBtn.Enabled := True;
-      ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
+      ShowConnectionStatus('connection.failed');
       CenteredShowMessage(TrFmt('connection.testStartFailed', [E.Message]));
     end;
   end;
@@ -2353,11 +2359,11 @@ begin
   if (TestResult = 'success') or (TestResult = 'save_failed') then
   begin
     FExternalConnectionState := ecsConnected;
-    ExternalConnectionStatusLbl.Caption := Tr('connection.ok');
+    ShowConnectionStatus('connection.ok');
     if DetectedProject = '*' then
-      ExternalConnectionStatusLbl.Caption := Tr('connection.multipleProjects')
+      ShowConnectionStatus('connection.multipleProjects')
     else if DetectedProject = '?' then
-      ExternalConnectionStatusLbl.Caption := Tr('connection.projectsUnavailable')
+      ShowConnectionStatus('connection.projectsUnavailable')
     else if DetectedProject <> '' then
     begin
       for Ch in DetectedProject do
@@ -2384,7 +2390,7 @@ begin
           finally
             ExternalComposeProjectEdit.OnChange := ProjectNameChanged;
           end;
-          ExternalConnectionStatusLbl.Caption := TrFmt('connection.projectDetected', [DetectedProject]);
+          ShowConnectionStatus('connection.projectDetected', DetectedProject);
         except
           on E: Exception do
             CenteredShowMessage(TrFmt('connection.projectSaveFailed', [E.Message]));
@@ -2398,10 +2404,10 @@ begin
     Exit;
   end;
   FExternalConnectionState := ecsDisconnected;
-  ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
+  ShowConnectionStatus('connection.failed');
   UpdateInstallationModeHeaders;
   if TestResult = 'cancelled' then
-    ExternalConnectionStatusLbl.Caption := Tr('connection.checkCancelled')
+    ShowConnectionStatus('connection.checkCancelled')
   else if TestResult = 'unreachable' then
     CenteredShowMessage(Tr('connection.unreachable'))
   else if TestResult = 'auth' then
@@ -2472,7 +2478,7 @@ begin
   if not (csLoading in ComponentState) and Assigned(Label1) and Assigned(Label8) and
      Assigned(Label5) and Assigned(Label2) and Assigned(Label27) and Assigned(Label25) then
     UpdateInstallationModeHeaders;
-  ExternalConnectionStatusLbl.Caption := Tr('connection.notTested');
+  ShowConnectionStatus('connection.notTested');
 end;
 
 // Read the result asynchronously so the visible SSH prompt remains usable.
@@ -2487,7 +2493,7 @@ begin
     FExternalTestTimer.Enabled := False;
     FExternalTestResultPath := '';
     TestExternalConnectionBtn.Enabled := True;
-    ExternalConnectionStatusLbl.Caption := Tr('connection.noResult');
+    ShowConnectionStatus('connection.noResult');
     Exit;
   end;
   if not FileExists(FExternalTestResultPath) then Exit;
@@ -2499,16 +2505,16 @@ begin
     FExternalTestTimer.Enabled := False;
     TestExternalConnectionBtn.Enabled := True;
     if FExternalTestInvalidated then
-      ExternalConnectionStatusLbl.Caption := Tr('connection.dataChanged')
+      ShowConnectionStatus('connection.dataChanged')
     else if TestResult = 'success' then
     begin
-      ExternalConnectionStatusLbl.Caption := Tr('connection.ok');
+      ShowConnectionStatus('connection.ok');
       FExternalConnectionState := ecsConnected;
       UpdateInstallationModeHeaders;
     end
     else
     begin
-      ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
+      ShowConnectionStatus('connection.failed');
       FExternalConnectionState := ecsDisconnected;
       UpdateInstallationModeHeaders;
     end;
@@ -2721,7 +2727,7 @@ begin
     FExternalTestResultPath := ResultPath;
     FExternalTestStarted := GetTickCount;
     FExternalTestInvalidated := False;
-    ExternalConnectionStatusLbl.Caption := Tr('connection.testing');
+    ShowConnectionStatus('connection.testing');
     TestExternalConnectionBtn.Enabled := False;
     Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '"';
     LaunchResult := ShellExecute(Handle, 'open', 'powershell.exe', PChar(Params), nil, SW_SHOWNORMAL);
@@ -2734,7 +2740,7 @@ begin
       if FileExists(ScriptPath) then DeleteFile(ScriptPath);
       FExternalTestResultPath := '';
       TestExternalConnectionBtn.Enabled := True;
-      ExternalConnectionStatusLbl.Caption := Tr('connection.failed');
+      ShowConnectionStatus('connection.failed');
       CenteredShowMessage(TrFmt('server.testPrepareFailed', [E.Message]));
     end;
   end;
@@ -3899,6 +3905,7 @@ begin
     FillLanguageList;
   end;
   ApplyLanguage;
+  RefreshConnectionStatus;
   UpdateInstallationModeHeaders;
   UpdateScheduleHints;
   if InstallationPathReady then TranslateBackupLogs;
@@ -3911,10 +3918,30 @@ end;
 procedure TMainformFrm.ApplyStartLanguage;
 begin
   ApplyLanguage;
-  ExternalConnectionStatusLbl.Caption := Tr('connection.notTested');
+  ShowConnectionStatus('connection.notTested');
   BackupWiederherProgNeuStartLbl.Caption := Tr('main.restartRequired');
   BusyWaitLbl.Caption := Tr('main.pleaseWait');
   FillLanguageList;
+end;
+
+// Show a connection status text and remember its key; Arg fills a %s placeholder.
+// Einen Verbindungsstatus anzeigen und seinen Schlüssel merken; Arg füllt einen Platzhalter %s.
+procedure TMainformFrm.ShowConnectionStatus(const Key: string; const Arg: string);
+begin
+  FConnectionStatusKey := Key;
+  FConnectionStatusArg := Arg;
+  RefreshConnectionStatus;
+end;
+
+// Show the remembered connection status in the current language.
+// Den gemerkten Verbindungsstatus in der aktuellen Sprache anzeigen.
+procedure TMainformFrm.RefreshConnectionStatus;
+begin
+  if FConnectionStatusKey = '' then Exit;
+  if FConnectionStatusArg <> '' then
+    ExternalConnectionStatusLbl.Caption := TrFmt(FConnectionStatusKey, [FConnectionStatusArg])
+  else
+    ExternalConnectionStatusLbl.Caption := Tr(FConnectionStatusKey);
 end;
 
 // Ask for the language once if none is saved yet. False if the user cancels.
