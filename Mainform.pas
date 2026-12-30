@@ -3959,6 +3959,9 @@ var
   I, Selected: Integer;
 begin
   Result := True;
+  // A scheduled start runs unattended and must not wait for an answer. The next normal start asks.
+  // Ein geplanter Start läuft unbeaufsichtigt und darf nicht auf eine Antwort warten. Der nächste normale Start fragt.
+  if SameText(ParamStr(1), '/geplant') then Exit;
   Languages := AvailableLanguages;
   if LanguageChosen or (Length(Languages) < 2) then Exit;
   // Preselect the Windows display language that is already active.
