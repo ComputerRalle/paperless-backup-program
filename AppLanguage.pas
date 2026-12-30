@@ -21,9 +21,13 @@
 // or check LICENSE.txt in this repository.
 // --------------------------------------------------------------
 
-// Language files: UTF-8 JSON files in the "lang" folder next to the program file.
+// Language files: UTF-8 JSON files. de-DE, en-US and ko-KR are embedded in the EXE as resources
+// (LanguageFiles.rc), so the program stays a single file. When the installation folder exists, they are
+// written to its "lang" folder. A file there is read first; without it the embedded text is used.
 // Screen texts are read with Tr('key'); missing keys fall back to en-US, then to the key itself.
-// Sprachdateien: UTF-8-JSON-Dateien im Ordner "lang" neben der Programmdatei.
+// Sprachdateien: UTF-8-JSON-Dateien. de-DE, en-US und ko-KR sind als Ressourcen in der EXE enthalten
+// (LanguageFiles.rc), damit das Programm eine einzelne Datei bleibt. Sobald der Installationsordner existiert,
+// werden sie in dessen Ordner "lang" geschrieben. Eine Datei dort wird zuerst gelesen, sonst der eingebettete Text.
 // Bildschirmtexte werden mit Tr('Schlüssel') gelesen; fehlende Schlüssel fallen auf en-US, dann auf den Schlüssel zurück.
 unit AppLanguage;
 
@@ -46,10 +50,25 @@ const
   FallbackLanguageCode = 'en-US';
   LanguageFolderName = 'lang';
   LanguageSettingsFileName = 'Sprache.ini';
+  // Records which embedded files were last written to the lang folder.
+  // Hält fest, welcher Stand der eingebetteten Dateien zuletzt in den Ordner lang geschrieben wurde.
+  LanguageStampFileName = 'Sprachstand.txt';
+  // Languages embedded in the EXE. Each needs a line in LanguageFiles.rc.
+  // In die EXE eingebettete Sprachen. Jede braucht eine Zeile in LanguageFiles.rc.
+  EmbeddedLanguageCodes: array[0..2] of string = ('de-DE', 'en-US', 'ko-KR');
 
 // Load the saved language, or on first start the Windows display language.
+// Uses the lang folder of the saved or default installation folder if that folder exists.
 // Gespeicherte Sprache laden, beim ersten Start die Windows-Anzeigesprache.
+// Nutzt den Ordner lang des gespeicherten oder Standard-Installationsordners, wenn dieser existiert.
 procedure InitLanguage;
+// Use <InstallationFolder>\lang and write the embedded files there when they are missing or older.
+// Creates nothing if the installation folder itself does not exist yet. Errors are ignored:
+// the embedded texts are then used.
+// <Installationsordner>\lang verwenden und die eingebetteten Dateien dorthin schreiben, wenn sie fehlen
+// oder älter sind. Legt nichts an, solange der Installationsordner selbst noch nicht existiert.
+// Fehler werden ignoriert; dann gelten die eingebetteten Texte.
+procedure PrepareLanguageFiles(const InstallationFolder: string);
 // Load a language and save it as the user's choice. False if the file is missing or invalid.
 // Eine Sprache laden und als Benutzerwahl speichern. False bei fehlender oder ungültiger Datei.
 function SetLanguage(const Code: string): Boolean;
@@ -73,7 +92,7 @@ implementation
 
 uses
   System.SysUtils, System.Classes, System.IOUtils, System.JSON, System.IniFiles,
-  System.Generics.Defaults, Winapi.Windows, AppConfig;
+  System.Generics.Defaults, System.Hash, Winapi.Windows, AppConfig;
 
 const
   IniSectionLanguage = 'Sprache';
@@ -83,6 +102,9 @@ var
   CurrentStrings: TDictionary<string, string>;
   FallbackStrings: TDictionary<string, string>;
   CurrentCode: string;
+  // Installation folder whose lang folder is used; empty until it is known to exist.
+  // Installationsordner, dessen Ordner lang genutzt wird; leer, solange er nicht sicher existiert.
+  LanguageBaseFolder: string;
 
 // Accept only codes like "de-DE" so a saved value cannot point outside the language folder.
 // Nur Codes wie "de-DE" annehmen, damit ein gespeicherter Wert nicht aus dem Sprachordner zeigt.
@@ -99,7 +121,65 @@ end;
 
 function LanguageFolder: string;
 begin
-  Result := TPath.Combine(ExtractFilePath(ParamStr(0)), LanguageFolderName);
+  if LanguageBaseFolder = '' then
+    Result := ''
+  else
+    Result := TPath.Combine(LanguageBaseFolder, LanguageFolderName);
+end;
+
+function IsEmbeddedLanguage(const Code: string): Boolean;
+var
+  Embedded: string;
+begin
+  for Embedded in EmbeddedLanguageCodes do
+    if SameText(Embedded, Code) then Exit(True);
+  Result := False;
+end;
+
+// Resource name in LanguageFiles.rc, e.g. LANG_DE_DE for de-DE.
+// Ressourcenname in LanguageFiles.rc, z. B. LANG_DE_DE für de-DE.
+function LanguageResourceName(const Code: string): string;
+begin
+  Result := 'LANG_' + UpperCase(StringReplace(Code, '-', '_', [rfReplaceAll]));
+end;
+
+// Raw bytes of an embedded language file. Empty if it is not embedded.
+// Rohdaten einer eingebetteten Sprachdatei. Leer, wenn sie nicht eingebettet ist.
+function EmbeddedLanguageBytes(const Code: string): TBytes;
+var
+  Stream: TResourceStream;
+  Name: string;
+begin
+  Result := nil;
+  if not IsEmbeddedLanguage(Code) then Exit;
+  Name := LanguageResourceName(Code);
+  if FindResource(HInstance, PChar(Name), RT_RCDATA) = 0 then Exit;
+  Stream := TResourceStream.Create(HInstance, Name, RT_RCDATA);
+  try
+    SetLength(Result, Stream.Size);
+    if Stream.Size > 0 then
+      Stream.ReadBuffer(Result[0], Stream.Size);
+  finally
+    Stream.Free;
+  end;
+end;
+
+// Fingerprint of all embedded files. It changes whenever a new EXE brings changed texts.
+// Fingerabdruck aller eingebetteten Dateien. Er ändert sich, sobald eine neue EXE geänderte Texte mitbringt.
+function EmbeddedLanguageStamp: string;
+var
+  Hash: THashSHA2;
+  Code: string;
+  Bytes: TBytes;
+begin
+  Hash := THashSHA2.Create;
+  for Code in EmbeddedLanguageCodes do
+  begin
+    Bytes := EmbeddedLanguageBytes(Code);
+    Hash.Update(TEncoding.UTF8.GetBytes(Code + ':' + IntToStr(Length(Bytes)) + ';'));
+    if Length(Bytes) > 0 then Hash.Update(Bytes);
+  end;
+  Result := Hash.HashAsString;
 end;
 
 // Stored per user under LOCALAPPDATA, so it is readable before the installation path is chosen.
@@ -112,26 +192,38 @@ end;
 
 function LanguageFilePath(const Code: string): string;
 begin
-  Result := TPath.Combine(LanguageFolder, Code + '.json');
+  if LanguageFolder = '' then
+    Result := ''
+  else
+    Result := TPath.Combine(LanguageFolder, Code + '.json');
 end;
 
-// Read and parse a language file. Returns nil if it is missing or not a JSON object.
-// Eine Sprachdatei lesen und parsen. Liefert nil, wenn sie fehlt oder kein JSON-Objekt ist.
-function ReadLanguageRoot(const Code: string): TJSONObject;
+function LanguageFileExists(const Code: string): Boolean;
 var
-  FileName, Content: string;
+  FileName: string;
+begin
+  FileName := LanguageFilePath(Code);
+  Result := (FileName <> '') and FileExists(FileName);
+end;
+
+// True if the language can be loaded from the lang folder or from the EXE.
+// True, wenn die Sprache aus dem Ordner lang oder aus der EXE geladen werden kann.
+function LanguageAvailable(const Code: string): Boolean;
+begin
+  Result := IsValidLanguageCode(Code) and (IsEmbeddedLanguage(Code) or LanguageFileExists(Code));
+end;
+
+// Parse JSON text into an object. Returns nil if it is not a JSON object.
+// JSON-Text in ein Objekt umwandeln. Liefert nil, wenn es kein JSON-Objekt ist.
+function ParseLanguageContent(Content: string): TJSONObject;
+var
   Value: TJSONValue;
 begin
   Result := nil;
-  Value := nil;
-  if not IsValidLanguageCode(Code) then Exit;
-  FileName := LanguageFilePath(Code);
-  if not FileExists(FileName) then Exit;
+  // Tolerate a UTF-8 byte order mark written by some editors.
+  // Ein von manchen Editoren geschriebenes UTF-8-BOM tolerieren.
+  if (Content <> '') and (Content[1] = #$FEFF) then Delete(Content, 1, 1);
   try
-    Content := TFile.ReadAllText(FileName, TEncoding.UTF8);
-    // Tolerate a UTF-8 byte order mark written by some editors.
-    // Ein von manchen Editoren geschriebenes UTF-8-BOM tolerieren.
-    if (Content <> '') and (Content[1] = #$FEFF) then Delete(Content, 1, 1);
     Value := TJSONObject.ParseJSONValue(Content);
   except
     Exit;
@@ -140,6 +232,69 @@ begin
     Result := TJSONObject(Value)
   else
     Value.Free;
+end;
+
+// Read and parse a language: first the file in the lang folder, then the copy in the EXE.
+// Returns nil if neither is a valid JSON object.
+// Eine Sprache lesen und parsen: zuerst die Datei im Ordner lang, dann die Kopie in der EXE.
+// Liefert nil, wenn keine von beiden ein gültiges JSON-Objekt ist.
+function ReadLanguageRoot(const Code: string): TJSONObject;
+var
+  Bytes: TBytes;
+begin
+  Result := nil;
+  if not IsValidLanguageCode(Code) then Exit;
+  if LanguageFileExists(Code) then
+  begin
+    try
+      Result := ParseLanguageContent(TFile.ReadAllText(LanguageFilePath(Code), TEncoding.UTF8));
+    except
+      Result := nil;
+    end;
+    if Result <> nil then Exit;
+  end;
+  Bytes := EmbeddedLanguageBytes(Code);
+  if Length(Bytes) > 0 then
+  try
+    Result := ParseLanguageContent(TEncoding.UTF8.GetString(Bytes));
+  except
+    Result := nil;
+  end;
+end;
+
+procedure PrepareLanguageFiles(const InstallationFolder: string);
+var
+  Folder, StampFile, Stamp, OldStamp, Code: string;
+  Bytes: TBytes;
+  Missing: Boolean;
+begin
+  if (InstallationFolder = '') or not DirectoryExists(InstallationFolder) then Exit;
+  LanguageBaseFolder := ExcludeTrailingPathDelimiter(InstallationFolder);
+  Folder := LanguageFolder;
+  StampFile := TPath.Combine(Folder, LanguageStampFileName);
+  try
+    Stamp := EmbeddedLanguageStamp;
+    OldStamp := '';
+    if FileExists(StampFile) then
+      OldStamp := Trim(TFile.ReadAllText(StampFile, TEncoding.UTF8));
+    Missing := False;
+    for Code in EmbeddedLanguageCodes do
+      if not LanguageFileExists(Code) then Missing := True;
+    if (OldStamp = Stamp) and not Missing then Exit;
+    ForceDirectories(Folder);
+    // Write the files of this EXE. Other files in the folder, e.g. an added language, stay as they are.
+    // Die Dateien dieser EXE schreiben. Andere Dateien im Ordner, z. B. eine ergänzte Sprache, bleiben unverändert.
+    for Code in EmbeddedLanguageCodes do
+    begin
+      Bytes := EmbeddedLanguageBytes(Code);
+      if Length(Bytes) > 0 then
+        TFile.WriteAllBytes(LanguageFilePath(Code), Bytes);
+    end;
+    TFile.WriteAllText(StampFile, Stamp, TEncoding.ASCII);
+  except
+    // The embedded texts are used when the folder cannot be written.
+    // Kann der Ordner nicht beschrieben werden, gelten die eingebetteten Texte.
+  end;
 end;
 
 // Fill Target from the "strings" object. Non-string values are ignored.
@@ -246,8 +401,16 @@ end;
 
 procedure InitLanguage;
 var
-  Code: string;
+  Code, Folder: string;
 begin
+  try
+    Folder := LoadInstallationFolder;
+  except
+    // An invalid saved path is reported later by the main window.
+    // Ein ungültiger gespeicherter Pfad wird später vom Hauptfenster gemeldet.
+    Folder := DefaultInstallationFolder;
+  end;
+  PrepareLanguageFiles(Folder);
   LoadLanguageFile(FallbackLanguageCode, FallbackStrings);
   Code := ReadSavedLanguageCode;
   if not IsValidLanguageCode(Code) then
@@ -257,7 +420,7 @@ end;
 
 function SetLanguage(const Code: string): Boolean;
 begin
-  Result := IsValidLanguageCode(Code) and FileExists(LanguageFilePath(Code)) and LoadCurrent(Code);
+  Result := LanguageAvailable(Code) and LoadCurrent(Code);
   if not Result then Exit;
   try
     SaveLanguageCode(CurrentCode);
@@ -272,7 +435,7 @@ var
   Code: string;
 begin
   Code := ReadSavedLanguageCode;
-  Result := IsValidLanguageCode(Code) and FileExists(LanguageFilePath(Code));
+  Result := LanguageAvailable(Code);
 end;
 
 function CurrentLanguageCode: string;
@@ -306,32 +469,46 @@ end;
 
 function AvailableLanguages: TArray<TLanguageInfo>;
 var
-  Files: TArray<string>;
-  FileName: string;
+  Codes: TList<string>;
+  Code, FileName: string;
   Info: TLanguageInfo;
   Root: TJSONObject;
   Meta: TJSONValue;
   List: TList<TLanguageInfo>;
+
+  procedure AddCode(const Value: string);
+  var
+    Known: string;
+  begin
+    if not IsValidLanguageCode(Value) then Exit;
+    for Known in Codes do
+      if SameText(Known, Value) then Exit;
+    Codes.Add(Value);
+  end;
+
 begin
   List := TList<TLanguageInfo>.Create;
+  Codes := TList<string>.Create;
   try
-    if TDirectory.Exists(LanguageFolder) then
+    // Embedded languages plus any further file in the lang folder.
+    // Eingebettete Sprachen und jede weitere Datei im Ordner lang.
+    for Code in EmbeddedLanguageCodes do AddCode(Code);
+    if (LanguageFolder <> '') and TDirectory.Exists(LanguageFolder) then
+      for FileName in TDirectory.GetFiles(LanguageFolder, '*.json') do
+        AddCode(TPath.GetFileNameWithoutExtension(FileName));
+    for Code in Codes do
     begin
-      Files := TDirectory.GetFiles(LanguageFolder, '*.json');
-      for FileName in Files do
-      begin
-        Info.Code := TPath.GetFileNameWithoutExtension(FileName);
-        Root := ReadLanguageRoot(Info.Code);
-        if Root = nil then Continue;
-        try
-          Info.Name := Info.Code;
-          Meta := Root.GetValue('meta');
-          if Meta is TJSONObject then
-            Info.Name := TJSONObject(Meta).GetValue<string>('name', Info.Code);
-          List.Add(Info);
-        finally
-          Root.Free;
-        end;
+      Info.Code := Code;
+      Root := ReadLanguageRoot(Code);
+      if Root = nil then Continue;
+      try
+        Info.Name := Code;
+        Meta := Root.GetValue('meta');
+        if Meta is TJSONObject then
+          Info.Name := TJSONObject(Meta).GetValue<string>('name', Code);
+        List.Add(Info);
+      finally
+        Root.Free;
       end;
     end;
     List.Sort(TComparer<TLanguageInfo>.Construct(
@@ -341,6 +518,7 @@ begin
       end));
     Result := List.ToArray;
   finally
+    Codes.Free;
     List.Free;
   end;
 end;
@@ -349,6 +527,7 @@ initialization
   CurrentStrings := TDictionary<string, string>.Create;
   FallbackStrings := TDictionary<string, string>.Create;
   CurrentCode := FallbackLanguageCode;
+  LanguageBaseFolder := '';
 
 finalization
   CurrentStrings.Free;

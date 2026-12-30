@@ -34,5 +34,17 @@ foreach($file in $files){
  if($missing.Count -gt 0){Write-Output "INFO ${code}: $($missing.Count) untranslated key(s): $($missing -join ', ')"}
  Write-Output "CHECKED $code"
 }
+# Every language file must be embedded through LanguageFiles.rc and listed in AppLanguage.pas.
+# Jede Sprachdatei muss über LanguageFiles.rc eingebettet und in AppLanguage.pas aufgeführt sein.
+$root=Split-Path $PSScriptRoot -Parent
+$rc=[IO.File]::ReadAllText((Join-Path $root 'LanguageFiles.rc'))
+$unit=[IO.File]::ReadAllText((Join-Path $root 'AppLanguage.pas'))
+$listed=[regex]::Match($unit,"EmbeddedLanguageCodes\s*:[^=]*=\s*\(([^)]*)\)").Groups[1].Value
+foreach($file in $files){
+ $code=[IO.Path]::GetFileNameWithoutExtension($file.Name)
+ $res='LANG_'+$code.ToUpperInvariant().Replace('-','_')
+ if($rc -notmatch ('(?m)^\s*'+[regex]::Escape($res)+'\s+RCDATA\s+"lang\\\\'+[regex]::Escape($file.Name)+'"')){$failures.Add("${code}: missing in LanguageFiles.rc")}
+ if($listed -notmatch ("'"+[regex]::Escape($code)+"'")){$failures.Add("${code}: missing in EmbeddedLanguageCodes")}
+}
 if($failures.Count -gt 0){throw ($failures -join "`n")}
 Write-Output 'PASS language files'

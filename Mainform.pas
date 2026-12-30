@@ -3726,6 +3726,9 @@ begin
     SaveInstallationFolder(Folder);
     AppDataFolder := Folder;
     InstallationPathReady := True;
+    // Write the language files into the confirmed installation folder.
+    // Die Sprachdateien in den bestätigten Installationsordner schreiben.
+    PrepareLanguageFiles(AppDataFolder);
     NoticeAcceptedBeforeInstallation := False;
     ComposePath := IncludeTrailingPathDelimiter(Folder) + DockerComposeFileName;
     NewComposePath := ComposePath;
@@ -4034,6 +4037,9 @@ begin
   Label29.Caption := 'Paperless-ngx v3';
 
   AppDataFolder := LoadInstallationFolder;
+  // The language files must be in place before the first language dialog.
+  // Die Sprachdateien müssen vor dem ersten Sprachdialog bereitliegen.
+  PrepareLanguageFiles(AppDataFolder);
 
   // Choose the first operating mode before local setup or Docker checks.
   // Die erste Betriebsart vor lokaler Einrichtung und Dockerprüfung auswählen.

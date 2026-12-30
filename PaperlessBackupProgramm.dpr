@@ -21,6 +21,9 @@ uses
   SetupForm in 'SetupForm.pas' {SetupFrm};
 
 {$R *.res}
+// Language files de-DE, en-US and ko-KR; see AppLanguage.pas.
+// Sprachdateien de-DE, en-US und ko-KR; siehe AppLanguage.pas.
+{$R 'LanguageFiles.res' 'LanguageFiles.rc'}
 
 begin
   // The helper must exit before any forms or installation code run.

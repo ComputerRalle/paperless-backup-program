@@ -1,0 +1,5 @@
+// Language files embedded in the EXE as RCDATA. Names must match LanguageResourceName in AppLanguage.pas.
+// Als RCDATA in die EXE eingebettete Sprachdateien. Die Namen muessen zu LanguageResourceName in AppLanguage.pas passen.
+LANG_DE_DE RCDATA "lang\\de-DE.json"
+LANG_EN_US RCDATA "lang\\en-US.json"
+LANG_KO_KR RCDATA "lang\\ko-KR.json"
